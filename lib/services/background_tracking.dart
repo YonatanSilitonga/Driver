@@ -201,32 +201,44 @@ class _BgTaskHandler extends TaskHandler {
       _positionStreamSub = Geolocator.getPositionStream(
         locationSettings: locationSettings,
       ).listen(
-        (Position pos) {
+        (Position pos) async {
           final now = DateTime.now();
           final timeDiff = _lastBgSentTime == null ? 999 : now.difference(_lastBgSentTime!).inSeconds;
 
-          double distMoved = 0.0;
-          if (_lastBgPosition != null) {
-            distMoved = Geolocator.distanceBetween(
-              _lastBgPosition!.latitude,
-              _lastBgPosition!.longitude,
-              pos.latitude,
-              pos.longitude,
-            );
-          } else {
-            distMoved = 999.0;
-          }
+          // Cek role untuk membedakan algoritma tracking driver reguler vs pickup
+          final cfg = await ApiClient.loadDriverConfig();
+          final role = (cfg['role'] ?? '').toString().trim().toLowerCase();
+          final isPickup = role == 'driver_pickup';
 
-          // Aturan tracking: kirim jika interval >= 10 detik DAN pergerakan >= 5 meter
-          if (timeDiff >= 10 && distMoved >= 5.0) {
-            _sendTrackingPayload(pos: pos, isHeartbeat: false);
+          if (isPickup) {
+            // Driver Pickup: Interval 10 detik & ambang pergerakan >= 5 meter
+            double distMoved = 0.0;
+            if (_lastBgPosition != null) {
+              distMoved = Geolocator.distanceBetween(
+                _lastBgPosition!.latitude,
+                _lastBgPosition!.longitude,
+                pos.latitude,
+                pos.longitude,
+              );
+            } else {
+              distMoved = 999.0;
+            }
+
+            if (timeDiff >= 10 && distMoved >= 5.0) {
+              _sendTrackingPayload(pos: pos, isHeartbeat: false);
+            }
+          } else {
+            // Driver Reguler: Kirim setiap 8 detik saat melaju
+            if (timeDiff >= 8) {
+              _sendTrackingPayload(pos: pos, isHeartbeat: false);
+            }
           }
         },
         onError: (err) {
           print('[BG TRACKING] Stream location error: $err');
         },
       );
-      print('[BG TRACKING] getPositionStream aktif (10s interval / >= 5m filter)');
+      print('[BG TRACKING] getPositionStream aktif (Reguler: 8s | Pickup: 10s / >= 5m)');
     } catch (e) {
       print('[BG TRACKING] Gagal start getPositionStream: $e');
     }

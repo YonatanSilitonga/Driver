@@ -4,16 +4,19 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/api_client.dart';
 import '../../services/pickup_service.dart';
+import '../../utils/fuzzy_match.dart';
 
 class PickupFormScreen extends StatefulWidget {
   final int idUser;
   final String namaDriver;
+  final String platNomor;
   final String currentStatus;
 
   const PickupFormScreen({
     super.key,
     required this.idUser,
     required this.namaDriver,
+    this.platNomor = '',
     this.currentStatus = 'standby',
   });
 
@@ -32,6 +35,62 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
   final _scrollController = ScrollController();
   int _savedCount = 0;
   bool _isSubmitting = false;
+
+  List<String> _sellerNames = [];
+  List<String> _currentSuggestions = [];
+  bool _isLoadingSellers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sellerController.addListener(_onSellerChanged);
+    _loadSellers();
+  }
+
+  void _onSellerChanged() {
+    final query = _sellerController.text.trim();
+    if (query.length < 2) {
+      if (_currentSuggestions.isNotEmpty) {
+        setState(() => _currentSuggestions = []);
+      }
+      return;
+    }
+
+    final matches = FuzzyMatch.rankMatches(
+      query,
+      _sellerNames,
+      minScore: 0.55,
+      maxResults: 4,
+    );
+
+    setState(() {
+      _currentSuggestions = matches;
+    });
+  }
+
+  Future<void> _loadSellers() async {
+    setState(() => _isLoadingSellers = true);
+    try {
+      final data = await ApiClient.fetchSellers();
+      if (!mounted) return;
+      final names = <String>{};
+      for (final item in data) {
+        if (item is Map) {
+          final name = (item['name'] ?? item['nama_seller'] ?? item['nama_implant'] ?? item['nama'] ?? '').toString().trim();
+          if (name.isNotEmpty) names.add(name);
+        }
+      }
+      setState(() {
+        _sellerNames = names.toList()..sort();
+        _isLoadingSellers = false;
+      });
+      if (_sellerController.text.trim().length >= 2) {
+        _onSellerChanged();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingSellers = false);
+    }
+  }
   File? _pickedImage;
   final ImagePicker _imagePicker = ImagePicker();
 
@@ -62,6 +121,7 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
 
   @override
   void dispose() {
+    _sellerController.removeListener(_onSellerChanged);
     _scrollController.dispose();
     _sellerController.dispose();
     _awbController.dispose();
@@ -83,6 +143,7 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
         await PickupService.savePickupBarang(
           idUser: widget.idUser,
           namaDriver: widget.namaDriver,
+          platNomor: widget.platNomor,
           asalSeller: 'Perjalanan ke Gudang',
           jumlahBarang: 0,
           highValue: 0,
@@ -129,6 +190,14 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
 
     if (!_formKey.currentState!.validate()) return;
 
+    // Auto-correct jika ada typo kemiripan tinggi (misal: 'homidoki' -> 'Homedoki' atau 'monzmall' -> 'Monza Mall')
+    String finalSeller = seller;
+    final bestCorrection = FuzzyMatch.rankMatches(seller, _sellerNames, minScore: 0.78, maxResults: 1);
+    if (bestCorrection.isNotEmpty && bestCorrection.first.toLowerCase() != seller.toLowerCase()) {
+      finalSeller = bestCorrection.first;
+      _sellerController.text = finalSeller;
+    }
+
     final awb = int.tryParse(awbText) ?? 0;
     final hv = int.tryParse(_hvController.text.trim()) ?? 0;
     final catatan = _catatanController.text.trim();
@@ -141,7 +210,7 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
         photoUrl = await ApiClient.uploadManifestPhoto(
           idRitase: 0,
           filePath: _pickedImage!.path,
-          namaLokasi: seller,
+          namaLokasi: finalSeller,
         );
       } catch (err) {
         // ignore: avoid_print
@@ -153,7 +222,8 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
       await PickupService.savePickupBarang(
         idUser: widget.idUser,
         namaDriver: widget.namaDriver,
-        asalSeller: seller,
+        platNomor: widget.platNomor,
+        asalSeller: finalSeller,
         jumlahBarang: awb,
         highValue: hv,
         koli: 0,
@@ -176,7 +246,7 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Muatan "$seller" tersimpan! Perjalanan kembali ke gudang.',
+                    'Muatan "$finalSeller" tersimpan! Perjalanan kembali ke gudang.',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -216,7 +286,7 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Muatan "$seller" tersimpan! Silakan input seller ke-${_savedCount + 1}.',
+                    'Muatan "$finalSeller" tersimpan! Silakan input seller ke-${_savedCount + 1}.',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -330,6 +400,77 @@ class _PickupFormScreenState extends State<PickupFormScreen> {
                           return null;
                         },
                       ),
+
+                      // Saran Nama Toko (Clean Formal Dropdown)
+                      if (_currentSuggestions.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x0C0F172A),
+                                blurRadius: 8,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Column(
+                              children: _currentSuggestions.map((suggestion) {
+                                final isLast = suggestion == _currentSuggestions.last;
+                                return InkWell(
+                                  onTap: () {
+                                    _sellerController.text = suggestion;
+                                    _sellerController.selection = TextSelection.fromPosition(
+                                      TextPosition(offset: suggestion.length),
+                                    );
+                                    setState(() => _currentSuggestions = []);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    decoration: BoxDecoration(
+                                      border: isLast
+                                          ? null
+                                          : const Border(
+                                              bottom: BorderSide(color: Color(0xFFF1F5F9)),
+                                            ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.storefront_outlined,
+                                          size: 18,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            suggestion,
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF1E293B),
+                                            ),
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.north_west_rounded,
+                                          size: 15,
+                                          color: Color(0xFF94A3B8),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+                      ],
 
                       const SizedBox(height: 18),
 

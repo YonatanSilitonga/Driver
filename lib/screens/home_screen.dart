@@ -17,100 +17,13 @@ import '../widgets/vehicle_card.dart';
 import '../widgets/origin_card.dart';
 import '../widgets/no_internet_banner.dart';
 import '../utils/network_exception.dart';
+import '../widgets/wave_painter.dart';
+import 'home/widgets/driver_manifest_photo_card.dart';
+import 'home/models/home_models.dart';
+import 'home/dialogs/change_password_dialog.dart';
 
-// ── Models (unchanged) ──
+typedef _TimelineStep = TimelineStep;
 
-class SellerDummy {
-  final String id;
-  final String name;
-  final String address;
-  final String phone;
-  final int estimatedAwb;
-  final int totalKoli;
-  final String jenisStop;
-  final int urutan;
-  final double? latitude;
-  final double? longitude;
-  final bool isImplant;
-
-  const SellerDummy({
-    required this.id,
-    required this.name,
-    required this.address,
-    required this.phone,
-    required this.estimatedAwb,
-    required this.totalKoli,
-    this.jenisStop = 'seller',
-    this.urutan = 0,
-    this.latitude,
-    this.longitude,
-    this.isImplant = false,
-  });
-}
-
-class CompletedStop {
-  final SellerDummy seller;
-  final int actualAwb;
-  final int actualKoli;
-  final int actualEcer;
-  final int actualHighValue;
-  final int totalDurationSeconds;
-  final Map<TripStage, int> stageDurations;
-
-  CompletedStop({
-    required this.seller,
-    required this.actualAwb,
-    required this.actualKoli,
-    required this.actualEcer,
-    required this.actualHighValue,
-    required this.totalDurationSeconds,
-    required this.stageDurations,
-  });
-}
-
-class _TimelineStep {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final int segIndex;
-  final int stageIndex;
-
-  const _TimelineStep({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.segIndex,
-    required this.stageIndex,
-  });
-}
-
-enum TripStage {
-  loadingGoods(
-    'Bongkar Muat Barang',
-    'Mengisi jumlah koli di [Nama Seller]',
-    Icons.inventory_2_outlined,
-  ),
-  enRoute(
-    'Menuju Seller',
-    'Sedang dalam perjalanan menuju lokasi tujuan',
-    Icons.navigation_outlined,
-  ),
-  arrived(
-    'Tiba di Seller',
-    'Truk telah sampai di titik lokasi tujuan',
-    Icons.location_on_outlined,
-  ),
-  completed(
-    'Selesai',
-    'Seluruh rangkaian penjemputan selesai',
-    Icons.check_circle_outline,
-  );
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  const TripStage(this.title, this.subtitle, this.icon);
-}
 
 // ── State ──
 
@@ -1074,122 +987,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _showChangePasswordDialog() {
-    final oldCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    final confirmCtrl = TextEditingController();
-    bool loading = false;
-
-    AppDialog.showStateful(
-      context: context,
-      icon: Icons.lock_reset_rounded,
-      iconColor: AppColors.navy,
-      title: 'Ganti Password',
-      builder: (dialogCtx, setDialogState) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: oldCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Password Lama',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: newCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Password Baru',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: confirmCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Konfirmasi Password Baru',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                AppDialog.cancelButton(
-                  label: 'Batal',
-                  onPressed: loading ? () {} : () => Navigator.pop(dialogCtx),
-                ),
-                const SizedBox(width: 8),
-                AppDialog.actionButton(
-                  label: 'Simpan',
-                  color: AppColors.navy,
-                  onPressed: loading
-                      ? () {}
-                      : () async {
-                          final old = oldCtrl.text.trim();
-                          final newP = newCtrl.text;
-                          final conf = confirmCtrl.text;
-                          String? err;
-                          if (old.isEmpty || newP.isEmpty) {
-                            err = 'Semua field wajib diisi.';
-                          } else if (newP.length < 6) {
-                            err = 'Password baru minimal 6 karakter.';
-                          } else if (newP != conf) {
-                            err = 'Konfirmasi password tidak sama.';
-                          }
-                          if (err != null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(err),
-                                backgroundColor: Colors.red,
-                              ),
-                            );
-                            return;
-                          }
-                          setDialogState(() => loading = true);
-                          try {
-                            await ApiClient.changePassword(
-                              oldPassword: old,
-                              newPassword: newP,
-                            );
-                            if (!dialogCtx.mounted) return;
-                            Navigator.pop(dialogCtx);
-                            if (!mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Password berhasil diubah. Silakan login ulang.',
-                                ),
-                                backgroundColor: AppColors.navy,
-                              ),
-                            );
-                            await _forceRelogin();
-                          } catch (e) {
-                            if (!dialogCtx.mounted) return;
-                            setDialogState(() => loading = false);
-                            ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                              SnackBar(
-                                content: Text(e.toString()),
-                                backgroundColor: Colors.red,
-                              ),
-                            );
-                          }
-                        },
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    ).then((_) {
-      oldCtrl.dispose();
-      newCtrl.dispose();
-      confirmCtrl.dispose();
-    });
+    showChangePasswordDialog(
+      context,
+      onReloginRequired: _forceRelogin,
+    );
   }
 
   Future<void> _forceRelogin() async {
@@ -1593,7 +1394,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               right: 0,
               child: CustomPaint(
                 size: Size(MediaQuery.of(context).size.width, 20),
-                painter: _WavePainter(),
+                painter: const WavePainter(),
               ),
             ),
             // Content
@@ -2754,183 +2555,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   // ── Driver input form ──
   Widget _buildDriverFriendlyInputForm() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.orange.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.orange.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.orange,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.camera_alt_rounded,
-                  color: Colors.white,
-                  size: 16,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _isCurrentStopUnloading()
-                      ? 'Konfirmasi Bongkar Barang'
-                      : _isCurrentDepartureStop()
-                      ? 'Konfirmasi Keberangkatan'
-                      : 'Upload Foto Bukti',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _isCurrentDepartureStop()
-                ? 'Titik start ritase tidak dihitung sebagai muat barang.'
-                : 'Data muatan diinput oleh Kapten. Anda cukup upload foto bukti.',
-            style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-          ),
-          const SizedBox(height: 12),
-          // 📷 Foto Bukti Manifest
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _pickedManifestPhoto != null
-                    ? AppColors.success.withValues(alpha: 0.5)
-                    : AppColors.borderLight,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.camera_alt_rounded,
-                      size: 18,
-                      color: _pickedManifestPhoto != null
-                          ? AppColors.success
-                          : AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Foto Bukti Manifest / Muatan',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (_pickedManifestPhoto != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.success.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Text(
-                          'Terlampir',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.success,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (_pickedManifestPhoto != null)
-                  Stack(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          _pickedManifestPhoto!,
-                          height: 130,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: InkWell(
-                          onTap: _pickManifestPhoto,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.7),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: const [
-                                Icon(
-                                  Icons.refresh,
-                                  size: 12,
-                                  color: Colors.white,
-                                ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Foto Ulang',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  OutlinedButton.icon(
-                    onPressed: _pickManifestPhoto,
-                    icon: const Icon(Icons.photo_camera_outlined, size: 16),
-                    label: const Text(
-                      'Ambil Foto Kamera',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.navy,
-                      minimumSize: const Size(double.infinity, 38),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return DriverManifestPhotoCard(
+      isCurrentStopUnloading: _isCurrentStopUnloading(),
+      isCurrentDepartureStop: _isCurrentDepartureStop(),
+      pickedManifestPhoto: _pickedManifestPhoto,
+      onPickManifestPhoto: _pickManifestPhoto,
     );
   }
 
@@ -3035,39 +2664,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
   }
-}
-
-/// Custom wave painter for header bottom edge.
-class _WavePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppColors.scaffoldBg
-      ..style = PaintingStyle.fill;
-
-    final path = Path();
-    path.lineTo(0, size.height * 0.3);
-    path.quadraticBezierTo(
-      size.width * 0.25,
-      size.height * 0.0,
-      size.width * 0.5,
-      size.height * 0.3,
-    );
-    path.quadraticBezierTo(
-      size.width * 0.75,
-      size.height * 0.6,
-      size.width,
-      size.height * 0.2,
-    );
-    path.lineTo(size.width, size.height);
-    path.lineTo(0, size.height);
-    path.close();
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 int _toInt(dynamic v) {

@@ -307,6 +307,7 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
         builder: (_) => PickupFormScreen(
           idUser: _idUser,
           namaDriver: _driverName.isNotEmpty ? _driverName : _username,
+          platNomor: _platNomor,
           currentStatus: _currentStatus,
         ),
       ),
@@ -572,6 +573,7 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
       await PickupService.savePickupBarang(
         idUser: _idUser,
         namaDriver: _driverName.isNotEmpty ? _driverName : _username,
+        platNomor: _platNomor,
         asalSeller: 'Gudang',
         jumlahBarang: 0,
         highValue: 0,
@@ -633,6 +635,7 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
         await PickupService.savePickupBarang(
           idUser: _idUser,
           namaDriver: _driverName.isNotEmpty ? _driverName : _username,
+          platNomor: _platNomor,
           asalSeller: 'Gudang',
           jumlahBarang: 0,
           highValue: 0,

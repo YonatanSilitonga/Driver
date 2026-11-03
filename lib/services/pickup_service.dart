@@ -6,6 +6,7 @@ class PickupService {
   static Future<void> savePickupBarang({
     required int idUser,
     required String namaDriver,
+    String? platNomor,
     required String asalSeller,
     required int jumlahBarang,
     int highValue = 0,
@@ -21,6 +22,7 @@ class PickupService {
         data: {
           'id_user': idUser,
           'nama_driver': namaDriver,
+          'plat_nomor': platNomor ?? '',
           'asal_seller': asalSeller,
           'jumlah_barang': jumlahBarang,
           'high_value': highValue,
