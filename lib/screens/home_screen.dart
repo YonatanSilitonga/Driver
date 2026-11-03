@@ -28,6 +28,7 @@ class SellerDummy {
   final int estimatedAwb;
   final int totalKoli;
   final String jenisStop;
+  final int urutan;
   final double? latitude;
   final double? longitude;
   final bool isImplant;
@@ -40,6 +41,7 @@ class SellerDummy {
     required this.estimatedAwb,
     required this.totalKoli,
     this.jenisStop = 'seller',
+    this.urutan = 0,
     this.latitude,
     this.longitude,
     this.isImplant = false,
@@ -147,7 +149,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Tidak ada lagi kaki pulang otomatis — stop terakhir tiap ritase
   /// diperlakukan normal sesuai jenisnya (pengembalian armada diatur via jadwal).
   bool _isStopUnloading(int stopIndex) {
-    if (_allSellers.isEmpty || stopIndex < 0 || stopIndex >= _allSellers.length) {
+    if (_allSellers.isEmpty ||
+        stopIndex < 0 ||
+        stopIndex >= _allSellers.length) {
       return false;
     }
     final jenis = _allSellers[stopIndex].jenisStop.toLowerCase();
@@ -157,6 +161,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Cek apakah stop yang sedang aktif saat ini adalah Bongkar Barang.
   bool _isCurrentStopUnloading() {
     return _isStopUnloading(_completedStops.length);
+  }
+
+  /// Rit 1 stop pertama di gudang adalah titik berangkat, bukan muat barang.
+  bool _isDepartureStop(int stopIndex) {
+    if (_ritaseKe != 1 || stopIndex != 0 || _allSellers.isEmpty) {
+      return false;
+    }
+    if (stopIndex >= _allSellers.length) return false;
+    return _allSellers[stopIndex].jenisStop.toLowerCase() == 'gudang';
+  }
+
+  bool _isCurrentDepartureStop() {
+    return _isDepartureStop(_completedStops.length);
   }
 
   List<dynamic> _vehicles = [];
@@ -196,9 +213,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal membuka kamera: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Gagal membuka kamera: $e')));
       }
     }
   }
@@ -222,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _idDriver = 0;
   int _idKendaraan = 0;
   int _idRitase = 0;
+  int _ritaseKe = 0;
   String _driverName = 'Driver';
   bool _hasLoadedBackendSellers = false;
   String _ritaseStatus = '';
@@ -365,6 +383,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
 
       if (data != null && data['has_active_ritase'] == true) {
+        final fetchedRitaseKe = (data['ritase_ke'] as num?)?.toInt() ?? 1;
         final fetchedKendaraanId = (data['id_kendaraan'] as num?)?.toInt() ?? 0;
         if (fetchedKendaraanId > 0) {
           _idKendaraan = fetchedKendaraanId;
@@ -388,6 +407,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             estimatedAwb: 20,
             totalKoli: 15,
             jenisStop: m['jenis_stop']?.toString() ?? 'seller',
+            urutan: (m['urutan'] as num?)?.toInt() ?? 0,
             latitude: m['latitude'] != null
                 ? (m['latitude'] as num).toDouble()
                 : null,
@@ -427,6 +447,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (_isTripStarted && _currentSeller != null) {
           setState(() {
             _idRitase = data['id_ritase'] ?? 0;
+            _ritaseKe = fetchedRitaseKe;
             _allSellers = parsedSellers;
             _lastStatus = lastStatus;
             _ritaseStatus = statusRitase;
@@ -444,6 +465,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
         setState(() {
           _idRitase = data['id_ritase'] ?? 0;
+          _ritaseKe = fetchedRitaseKe;
           _allSellers = parsedSellers;
           _stageStartedAt = stageStartedAt;
           _lastStatus = lastStatus;
@@ -507,6 +529,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       } else if (data != null && data['all_completed'] == true) {
         setState(() {
           _idRitase = 0;
+          _ritaseKe = 0;
           _allSellers.clear();
           _currentSeller = null;
           _isTripStarted = false;
@@ -518,6 +541,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         bool wasActiveTrip = _isTripStarted && !_isEntireRouteCompleted;
         setState(() {
           _idRitase = 0;
+          _ritaseKe = 0;
           _allSellers.clear();
           _currentSeller = null;
           _isTripStarted = false;
@@ -540,7 +564,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _showSnack(
           netEx.message,
           isError: true,
-          icon: netEx.isNoInternet ? Icons.wifi_off_rounded : Icons.cloud_off_rounded,
+          icon: netEx.isNoInternet
+              ? Icons.wifi_off_rounded
+              : Icons.cloud_off_rounded,
         );
       }
     } finally {
@@ -555,7 +581,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Map status event server → stage mobile (buat resume setelah app di-kill).
   TripStage _mapStatusToStage(String status) {
     final s = status.toLowerCase().trim();
-    if (s.contains('menuju') || s.contains('berangkat') || s.contains('keluar')) {
+    if (s.contains('menuju') ||
+        s.contains('berangkat') ||
+        s.contains('keluar')) {
       return TripStage.enRoute;
     }
     if (s.contains('tiba') || s.contains('sampai')) {
@@ -803,13 +831,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               _lastSentLng = _longitude;
               _lastSentTime = now;
               String? locName = _currentSeller?.name;
-              if (_currentStage == TripStage.enRoute || _currentStage == TripStage.arrived) {
+              if (_currentStage == TripStage.enRoute ||
+                  _currentStage == TripStage.arrived) {
                 if (_allSellers.isNotEmpty &&
                     _completedStops.length + 1 < _allSellers.length) {
                   locName = _allSellers[_completedStops.length + 1].name;
                 }
               } else if (_currentStage == TripStage.completed) {
-                locName = _allSellers.isNotEmpty ? _allSellers.last.name : 'Selesai';
+                locName = _allSellers.isNotEmpty
+                    ? _allSellers.last.name
+                    : 'Selesai';
               }
               ApiClient.sendTrackingData(
                 latitude: _latitude,
@@ -872,7 +903,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     _startTimer();
     _sendInstantTracking();
-    final initialStatus = _isCurrentStopUnloading() ? 'Bongkar Barang' : 'Muat Barang';
+    final initialStatus = _stageToStatusKey(TripStage.loadingGoods);
     ApiClient.sendStatusUpdate(
       idRitase: _idRitase,
       status: initialStatus,
@@ -930,7 +961,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _stageToStatusKey(TripStage stage) {
     switch (stage) {
       case TripStage.loadingGoods:
-        return _isCurrentStopUnloading() ? 'Bongkar Barang' : 'Muat Barang';
+        if (_isCurrentStopUnloading()) return 'Bongkar Barang';
+        if (_isCurrentDepartureStop()) return 'Keluar Gudang';
+        return 'Muat Barang';
       case TripStage.enRoute:
         return 'Sedang Menuju';
       case TripStage.arrived:
@@ -954,8 +987,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     switch (_currentStage) {
       case TripStage.loadingGoods:
-        final action = _isCurrentStopUnloading() ? 'Bongkar Barang' : 'Muat Barang';
-        return '$action di $currentLocName';
+        if (_isCurrentStopUnloading()) {
+          return 'Bongkar Barang di $currentLocName';
+        }
+        if (_isCurrentDepartureStop()) {
+          return 'Berangkat dari $currentLocName';
+        }
+        return 'Muat Barang di $currentLocName';
       case TripStage.enRoute:
         return 'Sedang Menuju ${destName ?? currLoc}';
       case TripStage.arrived:
@@ -1169,7 +1207,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-
   Future<void> _confirmLogout() async {
     final confirm = await AppDialog.confirm(
       context: context,
@@ -1261,12 +1298,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       // Kirim event status perjalanan untuk lokasi ini (driver hanya upload foto, tidak input muatan)
       if (_idRitase > 0) {
-        String statusEvent;
-        if (_isCurrentStopUnloading()) {
-          statusEvent = "Bongkar Barang";
-        } else {
-          statusEvent = "Muat Barang";
-        }
+        final statusEvent = _stageToStatusKey(TripStage.loadingGoods);
         await ApiClient.sendStatusUpdate(
           idRitase: _idRitase,
           status: statusEvent,
@@ -1362,7 +1394,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     // 3. Kirim status transisi perjalanan baru (Sedang Menuju / Tiba) dengan koli: 0
     String? locationName = _currentSeller?.name ?? 'Selesai';
-    if (_currentStage == TripStage.enRoute || _currentStage == TripStage.arrived) {
+    if (_currentStage == TripStage.enRoute ||
+        _currentStage == TripStage.arrived) {
       final nextIdx = _completedStops.length + 1;
       if (nextIdx < _allSellers.length) {
         locationName = _allSellers[nextIdx].name;
@@ -1473,7 +1506,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     _buildHeader(),
                     // ── Body ──
                     SliverToBoxAdapter(
-                      child: _isTripStarted ? _buildTripBody() : _buildHomeBody(),
+                      child: _isTripStarted
+                          ? _buildTripBody()
+                          : _buildHomeBody(),
                     ),
                   ],
                 ),
@@ -1491,45 +1526,54 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         bottomNavigationBar: _isTripStarted
             ? null
             : Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 10,
-                offset: const Offset(0, -3),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, -3),
+                    ),
+                  ],
+                ),
+                child: NavigationBar(
+                  selectedIndex: _currentTabIndex,
+                  onDestinationSelected: (index) {
+                    if (index == 1) {
+                      setState(() {
+                        _historyRefreshTrigger++;
+                        _currentTabIndex = index;
+                      });
+                    } else {
+                      setState(() => _currentTabIndex = index);
+                    }
+                  },
+                  backgroundColor: Colors.white,
+                  indicatorColor: const Color(0xFFEFF6FF),
+                  elevation: 0,
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined, color: Color(0xFF64748B)),
+                      selectedIcon: Icon(
+                        Icons.home_rounded,
+                        color: Color(0xFF0D47A1),
+                      ),
+                      label: 'Beranda',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(
+                        Icons.history_outlined,
+                        color: Color(0xFF64748B),
+                      ),
+                      selectedIcon: Icon(
+                        Icons.history_rounded,
+                        color: Color(0xFF0D47A1),
+                      ),
+                      label: 'Riwayat',
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-          child: NavigationBar(
-            selectedIndex: _currentTabIndex,
-            onDestinationSelected: (index) {
-              if (index == 1) {
-                setState(() {
-                  _historyRefreshTrigger++;
-                  _currentTabIndex = index;
-                });
-              } else {
-                setState(() => _currentTabIndex = index);
-              }
-            },
-            backgroundColor: Colors.white,
-            indicatorColor: const Color(0xFFEFF6FF),
-            elevation: 0,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.home_outlined, color: Color(0xFF64748B)),
-                selectedIcon: Icon(Icons.home_rounded, color: Color(0xFF0D47A1)),
-                label: 'Beranda',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.history_outlined, color: Color(0xFF64748B)),
-                selectedIcon: Icon(Icons.history_rounded, color: Color(0xFF0D47A1)),
-                label: 'Riwayat',
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -2058,10 +2102,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onPressed: () async {
               await _fetchActiveRitase();
             },
-            icon: const Icon(Icons.refresh_rounded, size: 18, color: Colors.white),
+            icon: const Icon(
+              Icons.refresh_rounded,
+              size: 18,
+              color: Colors.white,
+            ),
             label: const Text(
               'Coba Lagi',
-              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.navy,
@@ -2081,7 +2132,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // Perjalanan dianggap "sedang aktif/berjalan" hanya jika status di server sudah 'berjalan',
     // sudah ada event tracking perjalanan sebelumnya (lastStatus), atau sudah ada stop yang selesai.
     // Jika rute baru dan belum pernah dimulai, tombol HARUS menampilkan "Mulai Perjalanan".
-    final bool hasActiveTrip = _isTripStarted ||
+    final bool hasActiveTrip =
+        _isTripStarted ||
         (_lastStatus.isNotEmpty &&
             !_lastStatus.toLowerCase().contains('selesai')) ||
         _ritaseStatus.toLowerCase() == 'berjalan' ||
@@ -2136,8 +2188,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     int currentStopNum = _completedStops.length + 1;
     final totalStops = _allSellers.length;
 
-    if (_currentStage == TripStage.enRoute || _currentStage == TripStage.arrived) {
-      if (_allSellers.isNotEmpty && _completedStops.length + 1 < _allSellers.length) {
+    if (_currentStage == TripStage.enRoute ||
+        _currentStage == TripStage.arrived) {
+      if (_allSellers.isNotEmpty &&
+          _completedStops.length + 1 < _allSellers.length) {
         seller = _allSellers[_completedStops.length + 1];
         currentStopNum = _completedStops.length + 2;
       }
@@ -2145,9 +2199,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (seller == null) return const SizedBox.shrink();
 
+    final stopIndex = currentStopNum - 1;
     String badgeText = 'LOKASI #$currentStopNum';
     if (seller.jenisStop == 'gudang') {
-      if (currentStopNum == totalStops) {
+      if (_isDepartureStop(stopIndex)) {
+        badgeText = 'BERANGKAT GUDANG — $currentStopNum/$totalStops';
+      } else if (currentStopNum == totalStops) {
         badgeText = 'PULANG GUDANG — $currentStopNum/$totalStops';
       } else {
         badgeText = 'ASAL GUDANG — $currentStopNum/$totalStops';
@@ -2436,9 +2493,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-
-
-
   Widget _buildImplantSkipCard() {
     return Container(
       width: double.infinity,
@@ -2510,6 +2564,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         originAction = 'Bongkar Barang di ${origin.name}';
         originSubtitle = 'Bongkar paket & verifikasi';
         originIcon = Icons.unarchive_outlined;
+      } else if (_isDepartureStop(seg)) {
+        originAction = 'Berangkat dari ${origin.name}';
+        originSubtitle = 'Titik start ritase';
+        originIcon = Icons.directions_car_outlined;
       } else {
         originAction = 'Muat Barang di ${origin.name}';
         originSubtitle = 'Proses pengisian muatan';
@@ -2726,6 +2784,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: Text(
                   _isCurrentStopUnloading()
                       ? 'Konfirmasi Bongkar Barang'
+                      : _isCurrentDepartureStop()
+                      ? 'Konfirmasi Keberangkatan'
                       : 'Upload Foto Bukti',
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
@@ -2738,7 +2798,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 4),
           Text(
-            'Data muatan diinput oleh Kapten. Anda cukup upload foto bukti.',
+            _isCurrentDepartureStop()
+                ? 'Titik start ritase tidak dihitung sebagai muat barang.'
+                : 'Data muatan diinput oleh Kapten. Anda cukup upload foto bukti.',
             style: TextStyle(fontSize: 11, color: Colors.grey[500]),
           ),
           const SizedBox(height: 12),
@@ -2780,7 +2842,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     if (_pickedManifestPhoto != null)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.success.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(6),
@@ -2816,7 +2880,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           onTap: _pickManifestPhoto,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.black.withValues(alpha: 0.7),
                               borderRadius: BorderRadius.circular(6),
@@ -2824,12 +2890,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: const [
-                                Icon(Icons.refresh, size: 12, color: Colors.white),
+                                Icon(
+                                  Icons.refresh,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
                                 SizedBox(width: 4),
                                 Text(
                                   'Foto Ulang',
                                   style: TextStyle(
-                                      color: Colors.white, fontSize: 10),
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                  ),
                                 ),
                               ],
                             ),
@@ -2842,8 +2914,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   OutlinedButton.icon(
                     onPressed: _pickManifestPhoto,
                     icon: const Icon(Icons.photo_camera_outlined, size: 16),
-                    label: const Text('Ambil Foto Kamera',
-                        style: TextStyle(fontSize: 12)),
+                    label: const Text(
+                      'Ambil Foto Kamera',
+                      style: TextStyle(fontSize: 12),
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.navy,
                       minimumSize: const Size(double.infinity, 38),
@@ -2881,6 +2955,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           return hasMoreStops
               ? 'Selesai Bongkar → Menuju ${nextDestName ?? "Tujuan"}'
               : 'Selesai Bongkar → Selesaikan Rute';
+        }
+        if (_isCurrentDepartureStop()) {
+          return hasMoreStops
+              ? 'Berangkat dari $currentOriginName'
+              : 'Selesaikan Ritase';
         }
         if (!hasMoreStops) {
           return 'Selesaikan Ritase';

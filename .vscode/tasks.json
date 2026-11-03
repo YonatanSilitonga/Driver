@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Mobile: adb reverse 8080",
+      "type": "process",
+      "command": "${env:LOCALAPPDATA}\\Android\\Sdk\\platform-tools\\adb.exe",
+      "args": [
+        "reverse",
+        "tcp:8080",
+        "tcp:8080"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}
