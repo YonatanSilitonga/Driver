@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart';
 class AppConfig {
   static const String _rawApiUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'http://192.168.138.244:8081/api/v1',
+    defaultValue: 'https://api.controltowerslb.tech/api/v1',
   );
 
   static const String _rawApiFallbackUrl = String.fromEnvironment(

@@ -315,6 +315,7 @@ class _BgTaskHandler extends TaskHandler {
   }
 }
 
+@pragma('vm:entry-point')
 void _startCallback() {
   FlutterForegroundTask.setTaskHandler(_BgTaskHandler());
 }

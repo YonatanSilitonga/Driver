@@ -364,6 +364,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _allSellers = parsedSellers;
             _lastStatus = lastStatus;
             _ritaseStatus = statusRitase;
+
+            if (routeChanged && _completedStops.isEmpty) {
+              if (parsedSellers.isNotEmpty) {
+                final idx = stopIndex.clamp(0, parsedSellers.length - 1);
+                _currentSeller = parsedSellers[idx];
+              } else {
+                _currentSeller = null;
+              }
+            }
           });
           if (routeChanged && mounted) {
             _showRouteUpdatedNotification();
