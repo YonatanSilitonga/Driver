@@ -110,6 +110,25 @@ class _LoginScreenState extends State<LoginScreen> {
       final user = await AuthService.login(usernameOrEmail, password);
       if (mounted) {
         if (user != null) {
+          // Tolak akun yang hanya boleh login di web.
+          final rawRole =
+              (user['role'] ?? '').toString().trim().toLowerCase();
+          const mobileRoles = {'driver', 'driver_pickup', 'kapten'};
+          if (!mobileRoles.contains(rawRole)) {
+            await ApiClient.clearToken();
+            if (mounted) {
+              setState(() => _isLoading = false);
+              _showErrorSnack(
+                const NetworkException(
+                  message:
+                      'Akun ini hanya dapat digunakan di aplikasi web, bukan aplikasi mobile.',
+                  type: NetworkErrorType.unauthorized,
+                ),
+              );
+            }
+            return;
+          }
+
           // Set identitas tracking dari akun yang login
           try {
             final cfg = await ApiClient.loadDriverConfig();

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 import '../utils/network_exception.dart';
+
 class ApiClient {
   static const String _tokenKey = 'auth_token';
   static const Set<String> _idempotentMethods = {'GET', 'HEAD', 'OPTIONS'};
@@ -34,6 +35,7 @@ class ApiClient {
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
+          'X-Client-Platform': 'mobile',
           'ngrok-skip-browser-warning':
               'true', // Wajib untuk API via Ngrok Free
         },
@@ -1067,14 +1069,16 @@ class ApiClient {
     }
   }
 
-  /// Ritase hari ini yang menyinggahi SEMUA implant terpilih + berdriver.
+  /// Ritase pada tanggal grup yang menyinggahi SEMUA implant terpilih + berdriver.
   static Future<List<Map<String, dynamic>>> fetchBatchRitase(
     List<int> implantIds, {
     int? titikId,
+    String? tanggal,
   }) async {
     try {
       final query = <String, dynamic>{'implant_ids': implantIds.join(',')};
       if (titikId != null) query['titik_id'] = titikId;
+      if (tanggal != null && tanggal.isNotEmpty) query['tanggal'] = tanggal;
       final res = await dio.get('/kapten/batch-ritase', queryParameters: query);
       if (res.statusCode == 200 && res.data != null) {
         final body = res.data;
@@ -1111,7 +1115,7 @@ class ApiClient {
           'ritase_ke': ritaseKe,
           'ritase_ke_asal': ritaseKeAsal ?? ritaseKe,
           'tanggal_asal': tanggalAsal ?? '',
-          'id_ritase': idRitase, 
+          'id_ritase': idRitase,
           'foto_penjemputan_url': fotoPenjemputanUrl ?? '',
           'catatan': catatan ?? '',
           'items': items,

@@ -415,6 +415,8 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
     try {
       final jenis = g['jenis'] as String;
       final ritKe = g['ritKe'] as int;
+      final tanggal = _str(g['tanggalAsal']);
+      final tanggalFilter = tanggal.isEmpty ? _todayWibDate() : tanggal;
       final pointIds = <int>{};
       for (final imp in _groupImplants(g)) {
         final id = _toInt(imp['id_implant']);
@@ -431,10 +433,15 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
       }
       final lists = await Future.wait(
         pointIds.map(
-          (pointId) => ApiClient.fetchBatchRitase(ids, titikId: pointId),
+          (pointId) => ApiClient.fetchBatchRitase(
+            ids,
+            titikId: pointId,
+            tanggal: tanggalFilter,
+          ),
         ),
       );
       bool matchesGroup(Map<String, dynamic> r) {
+        if (_str(r['tanggal']) != tanggalFilter) return false;
         if (_toInt(r['ritase_ke']) != ritKe) return false;
         final rJenis = _str(r['jenis_ritase']);
         return jenis.isEmpty || rJenis.isEmpty || rJenis == jenis;
@@ -520,6 +527,13 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
   String _shortTime(String t) {
     final m = RegExp(r'^(\d{1,2}:\d{2})').firstMatch(t.trim());
     return m != null ? m.group(1)! : t;
+  }
+
+  String _todayWibDate() {
+    final d = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final mm = d.month.toString().padLeft(2, '0');
+    final dd = d.day.toString().padLeft(2, '0');
+    return '${d.year}-$mm-$dd';
   }
 
   String _tanggalLabel(String tgl) {

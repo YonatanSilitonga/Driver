@@ -100,19 +100,26 @@ class _SplashScreenState extends State<SplashScreen>
             // Route berdasarkan role
             final role = await ApiClient.getUserRole();
             final userRole = (user['role'] ?? '').toString().trim().toLowerCase();
-            final isPickup = userRole == 'driver_pickup' || role == 'driver_pickup';
-            final isKapten = userRole == 'kapten' || role == 'kapten';
-            // Kapten selalu lewat pemilihan implant agar token memuat
-            // klaim id_implant (token dari login / sesi lama tidak punya).
-            destination = isPickup
-                ? const PickupHomeScreen()
-                : (isKapten
-                    ? const ImplantSelectionScreen()
-                    : const HomeScreen());
-            if (!isKapten) {
-              try {
-                await startBackgroundTracking();
-              } catch (_) {}
+            const mobileRoles = {'driver', 'driver_pickup', 'kapten'};
+            if (!mobileRoles.contains(userRole)) {
+              // Sesi akun web tidak boleh dipakai di aplikasi mobile.
+              await ApiClient.clearToken();
+              destination = const LoginScreen();
+            } else {
+              final isPickup = userRole == 'driver_pickup' || role == 'driver_pickup';
+              final isKapten = userRole == 'kapten' || role == 'kapten';
+              // Kapten selalu lewat pemilihan implant agar token memuat
+              // klaim id_implant (token dari login / sesi lama tidak punya).
+              destination = isPickup
+                  ? const PickupHomeScreen()
+                  : (isKapten
+                      ? const ImplantSelectionScreen()
+                      : const HomeScreen());
+              if (!isKapten) {
+                try {
+                  await startBackgroundTracking();
+                } catch (_) {}
+              }
             }
           }
         } on NetworkException catch (netErr) {

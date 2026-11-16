@@ -45,3 +45,6 @@ app.*.map.json
 /android/app/release
 
 .vscode/templates
+
+# Local environment overrides (IP LAN per developer)
+config/dev-local.json
