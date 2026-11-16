@@ -24,7 +24,6 @@ import 'home/dialogs/change_password_dialog.dart';
 
 typedef _TimelineStep = TimelineStep;
 
-
 // ── State ──
 
 class HomeScreen extends StatefulWidget {
@@ -996,10 +995,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _showChangePasswordDialog() {
-    showChangePasswordDialog(
-      context,
-      onReloginRequired: _forceRelogin,
-    );
+    showChangePasswordDialog(context, onReloginRequired: _forceRelogin);
   }
 
   Future<void> _forceRelogin() async {

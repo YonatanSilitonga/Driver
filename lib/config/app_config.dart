@@ -18,7 +18,7 @@ class AppConfig {
 
   static const bool isProduction = bool.fromEnvironment(
     'PRODUCTION',
-    defaultValue: false,
+    defaultValue: true,
   );
 
   static String get apiUrl => _normalize(_rawApiUrl);

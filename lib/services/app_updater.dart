@@ -9,7 +9,7 @@ class AppUpdater {
 
   /// Versi aplikasi saat ini.
   /// WAJIB diubah setiap kali rilis versi baru (sama dengan VersionName di handlers.go).
-  static const String currentAppVersion = "1.2.6";
+  static const String currentAppVersion = "1.2.8";
 
   /// Cek versi aplikasi ke server & tampilkan dialog jika versi server beda.
   /// Build debug dan build non-production selalu dilewati: dialog force-update
