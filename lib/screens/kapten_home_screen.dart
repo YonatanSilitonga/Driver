@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
+import '../utils/wib_helper.dart';
 import 'implant_selection_screen.dart';
 import 'kapten_confirm_screen.dart';
 import 'login_screen.dart';
@@ -63,6 +64,12 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
   final _ecerHvBtnController = TextEditingController();
   String? _fotoPath;
   final _catatanController = TextEditingController();
+
+  // Mode edit: id baris input_kapten yang sedang dikoreksi + foto lama.
+  int? _editingInputId;
+  String? _editingFotoUrl;
+  String? _editingCreatedAt;
+  final _formKey = GlobalKey();
 
   // Ritase selection
   int _ritaseKe = 1;
@@ -327,7 +334,26 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
     for (final c in _allControllers) {
       if ((int.tryParse(c.text) ?? 0) > 0) return true;
     }
-    return _fotoPath != null;
+    return _fotoPath != null || _catatanController.text.trim().isNotEmpty;
+  }
+
+  void _resetForm({bool clearMessages = true}) {
+    for (final c in _allControllers) {
+      c.text = '';
+    }
+    _fotoPath = null;
+    _editingInputId = null;
+    _editingFotoUrl = null;
+    _editingCreatedAt = null;
+    if (clearMessages) {
+      _successMsg = null;
+      _error = null;
+    }
+  }
+
+  String _formatEditingTime() {
+    final jam = parseAndFormatTimeWIB(_editingCreatedAt);
+    return jam ?? '-';
   }
 
   void _showImplantPicker() {
@@ -465,10 +491,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
           await ApiClient.saveImplantId(newImplantId);
           _tokenRefreshAttempted = false;
 
-          for (final c in _allControllers) {
-            c.text = '';
-          }
-          _fotoPath = null;
+          _resetForm(clearMessages: false);
 
           await _loadInitialData();
 
@@ -573,14 +596,22 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
       return;
     }
 
-    // Konfirmasi ritase
+    final editingId = _editingInputId;
+
+    // Konfirmasi sebelum simpan (input baru / koreksi input lama).
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Konfirmasi Ritase'),
+        title: Text(
+          editingId != null ? 'Konfirmasi Perubahan' : 'Konfirmasi Ritase',
+        ),
         content: Text(
-          'Anda akan mengirim data muatan untuk Ritase $_ritaseKe.\n\n'
-          'Apakah ritase sudah sesuai?',
+          editingId != null
+              ? 'Anda akan menyimpan perubahan input pukul '
+                    '${_formatEditingTime()} WIB untuk Ritase $_ritaseKe.\n\n'
+                    'Lanjutkan?'
+              : 'Anda akan mengirim data muatan untuk Ritase $_ritaseKe.\n\n'
+                    'Apakah ritase sudah sesuai?',
         ),
         actions: [
           TextButton(
@@ -592,7 +623,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFFEA103),
             ),
-            child: const Text('Ya, Kirim'),
+            child: Text(editingId != null ? 'Ya, Simpan' : 'Ya, Kirim'),
           ),
         ],
       ),
@@ -615,49 +646,73 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
         );
       }
 
-      final result = await ApiClient.submitKaptenCargo(
-        idRitase: 0,
-        idStop: 0,
-        jenisRitase: 'outgoing',
-        ritaseKe: _ritaseKe,
-        jumlahAwb: awb,
-        koliJkt: koliJkt,
-        koliSeg: koliSeg,
-        koliBtn: koliBtn,
-        ecerJkt: ecerJkt,
-        ecerSeg: ecerSeg,
-        ecerBtn: ecerBtn,
-        awbHvJkt: awbHvJkt,
-        awbHvSeg: awbHvSeg,
-        awbHvBtn: awbHvBtn,
-        koliHvJkt: koliHvJkt,
-        koliHvSeg: koliHvSeg,
-        koliHvBtn: koliHvBtn,
-        ecerHvJkt: ecerHvJkt,
-        ecerHvSeg: ecerHvSeg,
-        ecerHvBtn: ecerHvBtn,
-        namaLokasi: _implantName,
-        fotoManifestUrl: fotoUrl,
-        catatan: _catatanController.text.trim(),
-      );
+      Map<String, dynamic>? result;
+      if (editingId != null) {
+        result = await ApiClient.updateKaptenCargoInput(
+          id: editingId,
+          data: {
+            'jumlah_awb': awb,
+            'koli_jkt': koliJkt,
+            'koli_seg': koliSeg,
+            'koli_btn': koliBtn,
+            'ecer_jkt': ecerJkt,
+            'ecer_seg': ecerSeg,
+            'ecer_btn': ecerBtn,
+            'koli_hv_jkt': koliHvJkt,
+            'koli_hv_seg': koliHvSeg,
+            'koli_hv_btn': koliHvBtn,
+            'ecer_hv_jkt': ecerHvJkt,
+            'ecer_hv_seg': ecerHvSeg,
+            'ecer_hv_btn': ecerHvBtn,
+            'awb_hv_jkt': awbHvJkt,
+            'awb_hv_seg': awbHvSeg,
+            'awb_hv_btn': awbHvBtn,
+            'foto_manifest_url': fotoUrl ?? _editingFotoUrl ?? '',
+            'catatan': _catatanController.text.trim(),
+          },
+        );
+      } else {
+        result = await ApiClient.submitKaptenCargo(
+          idRitase: 0,
+          idStop: 0,
+          jenisRitase: 'outgoing',
+          ritaseKe: _ritaseKe,
+          jumlahAwb: awb,
+          koliJkt: koliJkt,
+          koliSeg: koliSeg,
+          koliBtn: koliBtn,
+          ecerJkt: ecerJkt,
+          ecerSeg: ecerSeg,
+          ecerBtn: ecerBtn,
+          awbHvJkt: awbHvJkt,
+          awbHvSeg: awbHvSeg,
+          awbHvBtn: awbHvBtn,
+          koliHvJkt: koliHvJkt,
+          koliHvSeg: koliHvSeg,
+          koliHvBtn: koliHvBtn,
+          ecerHvJkt: ecerHvJkt,
+          ecerHvSeg: ecerHvSeg,
+          ecerHvBtn: ecerHvBtn,
+          namaLokasi: _implantName,
+          fotoManifestUrl: fotoUrl,
+          catatan: _catatanController.text.trim(),
+        );
+      }
 
       if (result != null && mounted) {
-        final isUpdated = result['is_updated'] == true;
+        final isUpdated = editingId != null || result['is_updated'] == true;
 
         // Refresh data Rit aktif (input + sisa) dari API
         await _fetchRitData();
 
         setState(() {
           _isOldData = true;
+          _resetForm(clearMessages: false);
           _successMsg = isUpdated
-              ? 'Data berhasil diupdate!'
+              ? 'Data berhasil diperbarui!'
               : 'Data muatan berhasil disimpan!';
           _isSubmitting = false;
-          _fotoPath = null;
         });
-        for (final c in _allControllers) {
-          c.text = '';
-        }
 
         // Input baru = pending baru → refresh badge konfirmasi
         _refreshPendingCount();
@@ -676,6 +731,402 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
           _isSubmitting = false;
         });
       }
+    }
+  }
+
+  void _showSnack(String message, {Color color = const Color(0xFFF59E0B)}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), backgroundColor: color));
+  }
+
+  String _numText(dynamic value) {
+    final n = value is num
+        ? value.toInt()
+        : int.tryParse(value?.toString() ?? '') ?? 0;
+    return n == 0 ? '' : n.toString();
+  }
+
+  String _rowTimeLabel(Map<String, dynamic> row) {
+    return parseAndFormatTimeWIB((row['created_at'] ?? '').toString()) ?? '-';
+  }
+
+  Future<void> _beginEdit(Map<String, dynamic> row) async {
+    final id = _toInt(row['id']);
+    if (id <= 0 || row['editable'] != true) return;
+
+    final switching = _editingInputId != null && _editingInputId != id;
+    if ((_editingInputId == null && _hasUnsavedData()) || switching) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Ganti Data?'),
+          content: Text(
+            'Data yang sedang diisi akan diganti dengan input pukul '
+            '${_rowTimeLabel(row)} WIB.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFFEA103),
+              ),
+              child: const Text('Lanjut'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _editingInputId = id;
+      _editingFotoUrl = (row['foto_manifest_url'] ?? '').toString();
+      _editingCreatedAt = (row['created_at'] ?? '').toString();
+      _fotoPath = null;
+      _successMsg = null;
+      _error = null;
+      _awbController.text = _numText(row['jumlah_awb']);
+      _koliJktController.text = _numText(row['koli_jkt']);
+      _koliSegController.text = _numText(row['koli_seg']);
+      _koliBtnController.text = _numText(row['koli_btn']);
+      _ecerJktController.text = _numText(row['ecer_jkt']);
+      _ecerSegController.text = _numText(row['ecer_seg']);
+      _ecerBtnController.text = _numText(row['ecer_btn']);
+      _awbHvJktController.text = _numText(row['awb_hv_jkt']);
+      _awbHvSegController.text = _numText(row['awb_hv_seg']);
+      _awbHvBtnController.text = _numText(row['awb_hv_btn']);
+      _koliHvJktController.text = _numText(row['koli_hv_jkt']);
+      _koliHvSegController.text = _numText(row['koli_hv_seg']);
+      _koliHvBtnController.text = _numText(row['koli_hv_btn']);
+      _ecerHvJktController.text = _numText(row['ecer_hv_jkt']);
+      _ecerHvSegController.text = _numText(row['ecer_hv_seg']);
+      _ecerHvBtnController.text = _numText(row['ecer_hv_btn']);
+      _catatanController.text = (row['catatan'] ?? '').toString();
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final formCtx = _formKey.currentContext;
+      if (formCtx != null) {
+        Scrollable.ensureVisible(
+          formCtx,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeInOut,
+          alignment: 0.02,
+        );
+      }
+    });
+  }
+
+  void _cancelEdit() {
+    setState(() => _resetForm(clearMessages: true));
+  }
+
+  Future<void> _openInputHistory() async {
+    if (_ritaseKe == 0) return;
+    try {
+      final rows = await ApiClient.fetchKaptenCargoInputs(
+        jenisRitase: 'outgoing',
+        ritaseKe: _ritaseKe,
+      );
+      if (!mounted) return;
+      if (rows.isEmpty) {
+        _showSnack('Belum ada input muatan hari ini untuk Rit $_ritaseKe');
+        return;
+      }
+
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetCtx) => Container(
+          decoration: const BoxDecoration(
+            color: Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(sheetCtx).size.height * 0.85,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 12),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Pilih Input untuk Diedit',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(sheetCtx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      itemCount: rows.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, i) =>
+                          _buildInputHistoryItem(sheetCtx, rows[i]),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      _showSnack('Gagal memuat daftar input: $e', color: Colors.red);
+    }
+  }
+
+  Widget _buildInputHistoryItem(
+    BuildContext sheetCtx,
+    Map<String, dynamic> row,
+  ) {
+    final editable = row['editable'] == true;
+    final awb = _toInt(row['jumlah_awb']);
+    final totalKoli =
+        _toInt(row['koli_jkt']) +
+        _toInt(row['koli_seg']) +
+        _toInt(row['koli_btn']);
+    final totalEcer =
+        _toInt(row['ecer_jkt']) +
+        _toInt(row['ecer_seg']) +
+        _toInt(row['ecer_btn']);
+    final totalAwbHv =
+        _toInt(row['awb_hv_jkt']) +
+        _toInt(row['awb_hv_seg']) +
+        _toInt(row['awb_hv_btn']);
+    final totalKoliHv =
+        _toInt(row['koli_hv_jkt']) +
+        _toInt(row['koli_hv_seg']) +
+        _toInt(row['koli_hv_btn']);
+    final totalEcerHv =
+        _toInt(row['ecer_hv_jkt']) +
+        _toInt(row['ecer_hv_seg']) +
+        _toInt(row['ecer_hv_btn']);
+    final catatan = (row['catatan'] ?? '').toString().trim();
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.schedule_rounded,
+                size: 16,
+                color: Color(0xFF64748B),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Input pukul ${_rowTimeLabel(row)} WIB',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: editable
+                      ? const Color(0xFFFEF3C7)
+                      : const Color(0xFFE2E8F0),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  editable ? 'Bisa dikoreksi' : 'Terkunci',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: editable
+                        ? const Color(0xFFB45309)
+                        : const Color(0xFF475569),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (awb > 0)
+                _buildInfoChip(
+                  '$awb AWB',
+                  const Color(0xFFEDE9FE),
+                  const Color(0xFF6D28D9),
+                ),
+              if (totalKoli > 0)
+                _buildInfoChip(
+                  '$totalKoli Koli',
+                  const Color(0xFFDBEAFE),
+                  const Color(0xFF1E40AF),
+                ),
+              if (totalEcer > 0)
+                _buildInfoChip(
+                  '$totalEcer Ecer',
+                  const Color(0xFFFEF9C3),
+                  const Color(0xFF854D0E),
+                ),
+              if (totalAwbHv > 0)
+                _buildInfoChip(
+                  '$totalAwbHv AWB HV',
+                  const Color(0xFFFDE7E7),
+                  const Color(0xFFB91C1C),
+                ),
+              if (totalKoliHv > 0)
+                _buildInfoChip(
+                  '$totalKoliHv Koli HV',
+                  const Color(0xFFFEF3C7),
+                  const Color(0xFFB45309),
+                ),
+              if (totalEcerHv > 0)
+                _buildInfoChip(
+                  '$totalEcerHv Ecer HV',
+                  const Color(0xFFFFE7E7),
+                  const Color(0xFFC2410C),
+                ),
+            ],
+          ),
+          if (catatan.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Catatan: $catatan',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF475569),
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (editable)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetCtx);
+                    _confirmDeleteInput(row);
+                  },
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Hapus'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFDC2626),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetCtx);
+                    _beginEdit(row);
+                  },
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Ubah'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF0D47A1),
+                  ),
+                ),
+              ],
+            )
+          else
+            const Text(
+              'Sudah dikonfirmasi pengambilan; input terkunci.',
+              style: TextStyle(
+                fontSize: 11,
+                color: Color(0xFF64748B),
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteInput(Map<String, dynamic> row) async {
+    final id = _toInt(row['id']);
+    if (id <= 0) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Input?'),
+        content: Text(
+          'Input pukul ${_rowTimeLabel(row)} WIB akan dihapus permanen.\n\n'
+          'Lanjutkan?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    try {
+      final success = await ApiClient.deleteKaptenCargoInput(id);
+      if (!mounted) return;
+      if (!success) {
+        _showSnack('Gagal menghapus input', color: Colors.red);
+        return;
+      }
+      if (_editingInputId == id) {
+        setState(() => _resetForm(clearMessages: true));
+      }
+      await _fetchRitData();
+      _refreshPendingCount();
+      _showSnack('Input berhasil dihapus', color: const Color(0xFF16A34A));
+    } catch (e) {
+      _showSnack('Gagal menghapus input: $e', color: Colors.red);
     }
   }
 
@@ -710,7 +1161,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
             Expanded(
               child: Text(
                 isUpdated
-                    ? 'Data Berhasil Diupdate!'
+                    ? 'Data Berhasil Diperbarui!'
                     : 'Data Berhasil Disimpan!',
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
@@ -1179,13 +1630,60 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                                     ),
                                     child: GestureDetector(
                                       onTap: isActive
-                                          ? () {
+                                          ? () async {
                                               if (ke == _ritaseKe) return;
+                                              if (_hasUnsavedData()) {
+                                                final ok = await showDialog<bool>(
+                                                  context: context,
+                                                  builder: (ctx) => AlertDialog(
+                                                    title: const Text(
+                                                      'Ganti Ritase?',
+                                                    ),
+                                                    content: Text(
+                                                      'Data muatan yang '
+                                                      'sedang diisi akan '
+                                                      'dibersihkan untuk '
+                                                      'pindah ke Rit $ke.',
+                                                    ),
+                                                    actions: [
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(
+                                                              ctx,
+                                                              false,
+                                                            ),
+                                                        child: const Text(
+                                                          'Batal',
+                                                        ),
+                                                      ),
+                                                      FilledButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(
+                                                              ctx,
+                                                              true,
+                                                            ),
+                                                        style:
+                                                            FilledButton.styleFrom(
+                                                              backgroundColor:
+                                                                  const Color(
+                                                                    0xFFFEA103,
+                                                                  ),
+                                                            ),
+                                                        child: const Text(
+                                                          'Ganti',
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                                if (ok != true || !mounted) {
+                                                  return;
+                                                }
+                                              }
                                               // Bersihkan data + pesan Rit lama agar tidak bocor ke tab baru.
                                               setState(() {
+                                                _resetForm(clearMessages: true);
                                                 _ritaseKe = ke;
-                                                _successMsg = null;
-                                                _error = null;
                                                 _zeroPrev();
                                               });
                                               _fetchRitData();
@@ -1255,6 +1753,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
 
                     // Form section — kartu putih pembungkus judul s.d. data saat ini
                     Container(
+                      key: _formKey,
                       width: double.infinity,
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -1282,6 +1781,19 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                             ),
                           ),
                           const SizedBox(height: 16),
+
+                          // Mode edit input lama
+                          if (_editingInputId != null)
+                            _buildBanner(
+                              icon: Icons.edit_note_rounded,
+                              color: const Color(0xFFB45309),
+                              bgColor: const Color(0xFFFFFBEB),
+                              borderColor: const Color(0xFFFDE68A),
+                              text:
+                                  'Mode edit input pukul '
+                                  '${_formatEditingTime()} WIB. '
+                                  'Simpan perubahan atau batalkan.',
+                            ),
 
                           // Error message
                           if (_error != null)
@@ -1548,14 +2060,21 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                                   strokeWidth: 2.5,
                                 ),
                               )
-                            : const Row(
+                            : Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.save_rounded, size: 22),
-                                  SizedBox(width: 8),
+                                  Icon(
+                                    _editingInputId != null
+                                        ? Icons.save_as_rounded
+                                        : Icons.save_rounded,
+                                    size: 22,
+                                  ),
+                                  const SizedBox(width: 8),
                                   Text(
-                                    'Simpan Data Muatan',
-                                    style: TextStyle(
+                                    _editingInputId != null
+                                        ? 'Simpan Perubahan'
+                                        : 'Simpan Data Muatan',
+                                    style: const TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -1564,6 +2083,25 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                               ),
                       ),
                     ),
+                    if (_editingInputId != null) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: OutlinedButton.icon(
+                          onPressed: _isSubmitting ? null : _cancelEdit,
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          label: const Text('Batal Edit'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF64748B),
+                            side: const BorderSide(color: Color(0xFFCBD5E1)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 24),
                   ],
                 ),
@@ -1666,7 +2204,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
               const SizedBox(width: 6),
               const Expanded(
                 child: Text(
-                  'Data saat ini',
+                  'Sisa muatan saat ini',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -1680,7 +2218,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Detail',
+                      'Detail & Edit',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -1751,7 +2289,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                   ),
                 )
               : Text(
-                  'Input baru akan ditambahkan ke data di atas',
+                  'Ketuk Detail & Edit untuk melihat rincian dan mengoreksi input hari ini',
                   style: TextStyle(
                     fontSize: 11,
                     color: Colors.blue[600],
@@ -1764,39 +2302,46 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
   }
 
   /// Pop-up rincian data saat ini: pecahan sisa per wilayah (JKT/SEG/BTN)
-  /// tiap kategori. Read-only — ubah data tetap lewat form input.
+  /// tiap kategori. Akses koreksi input lewat tombol Edit Input.
   Future<void> _showInputDetailDialog() async {
     final d = _dispValues();
     final rows = <Map<String, dynamic>>[
-      {'title': 'AWB', 'total': d['jumlah_awb']!, 'regions': <int>[]},
+      {'title': 'AWB', 'total': d['jumlah_awb']!, 'regions': null, 'hv': false},
       {
         'title': 'Koli',
         'total': d['koli_jkt']! + d['koli_seg']! + d['koli_btn']!,
         'regions': [d['koli_jkt']!, d['koli_seg']!, d['koli_btn']!],
+        'hv': false,
       },
       {
-        'title': 'Eceran',
+        'title': 'Ecer',
         'total': d['ecer_jkt']! + d['ecer_seg']! + d['ecer_btn']!,
         'regions': [d['ecer_jkt']!, d['ecer_seg']!, d['ecer_btn']!],
+        'hv': false,
       },
       {
         'title': 'AWB HV',
         'total': d['awb_hv_jkt']! + d['awb_hv_seg']! + d['awb_hv_btn']!,
         'regions': [d['awb_hv_jkt']!, d['awb_hv_seg']!, d['awb_hv_btn']!],
+        'hv': true,
       },
       {
         'title': 'Koli HV',
         'total': d['koli_hv_jkt']! + d['koli_hv_seg']! + d['koli_hv_btn']!,
         'regions': [d['koli_hv_jkt']!, d['koli_hv_seg']!, d['koli_hv_btn']!],
+        'hv': true,
       },
       {
         'title': 'Ecer HV',
         'total': d['ecer_hv_jkt']! + d['ecer_hv_seg']! + d['ecer_hv_btn']!,
         'regions': [d['ecer_hv_jkt']!, d['ecer_hv_seg']!, d['ecer_hv_btn']!],
+        'hv': true,
       },
     ];
-    final hasData = rows.any((row) => (row['total'] as int) > 0);
-    const regionLabels = ['JKT', 'SEG', 'BTN'];
+    final visibleRows = rows.where((row) => (row['total'] as int) > 0).toList();
+    final regulerRows = visibleRows.where((row) => row['hv'] != true).toList();
+    final hvRows = visibleRows.where((row) => row['hv'] == true).toList();
+    final showGroupLabels = regulerRows.isNotEmpty && hvRows.isNotEmpty;
 
     await showDialog<void>(
       context: context,
@@ -1807,7 +2352,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'Rincian Data Saat Ini',
+              'Rincian Sisa Muatan',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
             ),
             if (_implantName.isNotEmpty)
@@ -1822,94 +2367,8 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
           ],
         ),
         content: SingleChildScrollView(
-          child: hasData
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final row in rows)
-                      if ((row['total'] as int) > 0)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    row['title'] as String,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF0F172A),
-                                    ),
-                                  ),
-                                  Text(
-                                    '${row['total']}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF0D47A1),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if ((row['regions'] as List<int>).isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    for (var i = 0; i < 3; i++)
-                                      Expanded(
-                                        child: Container(
-                                          margin: EdgeInsets.only(
-                                            right: i < 2 ? 6 : 0,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 6,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFF1F5F9),
-                                            borderRadius: BorderRadius.circular(
-                                              6,
-                                            ),
-                                          ),
-                                          child: Column(
-                                            children: [
-                                              Text(
-                                                regionLabels[i],
-                                                style: const TextStyle(
-                                                  fontSize: 9,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Color(0xFF64748B),
-                                                ),
-                                              ),
-                                              Text(
-                                                '${(row['regions'] as List<int>)[i]}',
-                                                style: TextStyle(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.bold,
-                                                  color:
-                                                      (row['regions']
-                                                              as List<int>)[i] >
-                                                          0
-                                                      ? const Color(0xFF0F172A)
-                                                      : const Color(0xFFCBD5E1),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                  ],
-                )
-              : const Padding(
+          child: visibleRows.isEmpty
+              ? const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text(
                     'Semua muatan sudah diangkut di rit ini',
@@ -1920,6 +2379,21 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildDetailTableHeader(),
+                    if (regulerRows.isNotEmpty) ...[
+                      if (showGroupLabels) _buildDetailSectionLabel('REGULER'),
+                      _buildDetailTable(regulerRows),
+                    ],
+                    if (hvRows.isNotEmpty) ...[
+                      if (showGroupLabels) _buildDetailSectionLabel('HV'),
+                      _buildDetailTable(hvRows),
+                    ],
+                  ],
                 ),
         ),
         actions: [
@@ -1930,7 +2404,152 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
               style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w600),
             ),
           ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _openInputHistory();
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF2563EB),
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text('Edit Input'),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDetailTableHeader() {
+    const columnWidths = <int, TableColumnWidth>{
+      0: FlexColumnWidth(),
+      1: FixedColumnWidth(42),
+      2: FixedColumnWidth(42),
+      3: FixedColumnWidth(42),
+      4: FixedColumnWidth(52),
+    };
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Table(
+        columnWidths: columnWidths,
+        children: [
+          TableRow(
+            children: [
+              _buildDetailCell('KATEGORI', header: true, align: TextAlign.left),
+              _buildDetailCell('JKT', header: true),
+              _buildDetailCell('SEG', header: true),
+              _buildDetailCell('BTN', header: true),
+              _buildDetailCell('TOTAL', header: true),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailTable(List<Map<String, dynamic>> rows) {
+    const columnWidths = <int, TableColumnWidth>{
+      0: FlexColumnWidth(),
+      1: FixedColumnWidth(42),
+      2: FixedColumnWidth(42),
+      3: FixedColumnWidth(42),
+      4: FixedColumnWidth(52),
+    };
+    return Table(
+      columnWidths: columnWidths,
+      border: const TableBorder(
+        horizontalInside: BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      children: [
+        for (var i = 0; i < rows.length; i++)
+          TableRow(
+            decoration: BoxDecoration(
+              color: i.isOdd ? const Color(0xFFF8FAFC) : Colors.transparent,
+            ),
+            children: [
+              _buildDetailCell(
+                rows[i]['title'] as String,
+                align: TextAlign.left,
+              ),
+              ..._buildDetailRegionCells(rows[i]['regions'] as List<int>?),
+              _buildDetailCell('${rows[i]['total']}', total: true),
+            ],
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _buildDetailRegionCells(List<int>? regions) {
+    return [
+      for (var i = 0; i < 3; i++)
+        _buildDetailCell(
+          regions == null ? '—' : '${regions[i]}',
+          muted: regions == null || regions[i] == 0,
+        ),
+    ];
+  }
+
+  Widget _buildDetailSectionLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 6, left: 2),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.6,
+          color: Color(0xFF64748B),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetailCell(
+    String text, {
+    bool header = false,
+    bool total = false,
+    bool muted = false,
+    TextAlign align = TextAlign.right,
+  }) {
+    late final Color color;
+    if (header) {
+      color = const Color(0xFF64748B);
+    } else if (total) {
+      color = const Color(0xFF0D47A1);
+    } else if (muted) {
+      color = const Color(0xFFCBD5E1);
+    } else {
+      color = const Color(0xFF0F172A);
+    }
+
+    late final FontWeight weight;
+    if (header) {
+      weight = FontWeight.w700;
+    } else if (total) {
+      weight = FontWeight.bold;
+    } else {
+      weight = FontWeight.w600;
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: header ? 4 : 6,
+        vertical: header ? 8 : 9,
+      ),
+      child: Text(
+        text,
+        textAlign: align,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: header ? 10 : 13,
+          fontWeight: weight,
+          letterSpacing: header ? 0.3 : null,
+          color: color,
+        ),
       ),
     );
   }
@@ -2135,6 +2754,18 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
               ),
             ],
           ),
+          if (_editingInputId != null &&
+              (_editingFotoUrl ?? '').isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Foto lama tersimpan. Ambil foto baru untuk menggantinya.',
+              style: TextStyle(
+                fontSize: 11,
+                color: Color(0xFF64748B),
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           if (_fotoPath != null)
             Container(

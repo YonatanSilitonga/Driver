@@ -838,6 +838,66 @@ class ApiClient {
     }
   }
 
+  /// Riwayat input muatan hari ini untuk grup jenis_ritase + ritase_ke.
+  static Future<List<Map<String, dynamic>>> fetchKaptenCargoInputs({
+    required String jenisRitase,
+    required int ritaseKe,
+  }) async {
+    try {
+      final res = await dio.get(
+        '/kapten/cargo-inputs',
+        queryParameters: {'jenis_ritase': jenisRitase, 'ritase_ke': ritaseKe},
+      );
+      if (res.statusCode == 200 && res.data != null) {
+        final body = res.data;
+        if (body is Map && body['data'] is Map) {
+          final data = body['data'];
+          if (data['items'] is List) {
+            return List<Map<String, dynamic>>.from(data['items']);
+          }
+        }
+      }
+      return [];
+    } on DioException catch (e) {
+      throw NetworkException.from(e);
+    } catch (e) {
+      throw NetworkException.from(e);
+    }
+  }
+
+  /// Koreksi satu baris input muatan yang belum dikonfirmasi.
+  static Future<Map<String, dynamic>?> updateKaptenCargoInput({
+    required int id,
+    required Map<String, dynamic> data,
+  }) async {
+    try {
+      final res = await dio.put('/kapten/cargo-input/$id', data: data);
+      if (res.statusCode == 200 && res.data != null) {
+        final body = res.data;
+        if (body is Map && body['data'] != null) {
+          return Map<String, dynamic>.from(body['data']);
+        }
+      }
+      return null;
+    } on DioException catch (e) {
+      throw NetworkException.from(e);
+    } catch (e) {
+      throw NetworkException.from(e);
+    }
+  }
+
+  /// Hapus satu baris input muatan yang belum dikonfirmasi.
+  static Future<bool> deleteKaptenCargoInput(int id) async {
+    try {
+      final res = await dio.delete('/kapten/cargo-input/$id');
+      return res.statusCode == 200;
+    } on DioException catch (e) {
+      throw NetworkException.from(e);
+    } catch (e) {
+      throw NetworkException.from(e);
+    }
+  }
+
   // ── KAPTEN MULTI-SELLER (legacy, seller) ──
 
   /// Ambil daftar seller yang bisa diakses kapten

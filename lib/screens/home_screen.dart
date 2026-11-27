@@ -285,6 +285,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
 
+    if (isSilentCheck && _isEntireRouteCompleted) {
+      return;
+    }
+
     if (!isSilentCheck && mounted) {
       setState(() => _isFetchingRoute = true);
     }
@@ -1208,8 +1212,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
 
+    final int finishingRitaseId = _idRitase;
+
     await ApiClient.sendStatusUpdate(
-      idRitase: _idRitase,
+      idRitase: finishingRitaseId,
       status: _stageToStatusKey(_currentStage),
       latitude: _latitude,
       longitude: _longitude,
@@ -1220,8 +1226,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       namaLokasi: locationName,
     );
 
-    if (_isEntireRouteCompleted && _idRitase > 0) {
-      await ApiClient.finishRitase(_idRitase);
+    if (_isEntireRouteCompleted && finishingRitaseId > 0) {
+      await ApiClient.finishRitase(finishingRitaseId);
     }
 
     _sendInstantTracking(durasiDetik: finishedDuration);
@@ -1235,10 +1241,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   String _formatReadableDuration(int seconds) {
     if (seconds < 60) return '$seconds dtk';
-    final m = seconds ~/ 60;
-    final s = seconds % 60;
-    if (s == 0) return '$m mnt';
-    return '$m mnt $s dtk';
+    final totalMinutes = seconds ~/ 60;
+    if (totalMinutes < 60) {
+      final s = seconds % 60;
+      if (s == 0) return '$totalMinutes mnt';
+      return '$totalMinutes mnt $s dtk';
+    }
+    final h = totalMinutes ~/ 60;
+    final m = totalMinutes % 60;
+    if (m == 0) return '$h jam';
+    return '$h jam $m mnt';
   }
 
   void _confirmExitApp() {
@@ -1730,8 +1742,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _finishCurrentRitaseAndNext() async {
     _stopTimer();
-    if (_idRitase > 0) {
-      await ApiClient.finishRitase(_idRitase);
+    final int finishingRitaseId = _idRitase;
+    if (finishingRitaseId > 0) {
+      await ApiClient.finishRitase(finishingRitaseId);
     }
 
     setState(() {
@@ -2171,7 +2184,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                         ),
                         Text(
-                          '${stop.actualKoli} koli · ${stop.actualEcer} ecer · ${stop.actualHighValue} HV · ${_formatReadableDuration(stop.totalDurationSeconds)}',
+                          _formatReadableDuration(stop.totalDurationSeconds),
                           style: TextStyle(
                             fontSize: 10,
                             color: AppColors.textSecondary,
@@ -2261,12 +2274,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           // Input form during loading stage (di setiap titik muat barang).
           // Sembunyikan input form jika seller adalah implant (data sudah diinput kapten).
           // Tidak ada lagi kartu pengembalian armada (kaki pulang otomatis dihapus).
-          if (_currentStage == TripStage.loadingGoods) ...[
+          if (_currentStage == TripStage.loadingGoods &&
+              !(_currentSeller?.isImplant ?? false)) ...[
             const SizedBox(height: 12),
-            if (!(_currentSeller?.isImplant ?? false))
-              _buildDriverFriendlyInputForm()
-            else
-              _buildImplantSkipCard(),
+            _buildDriverFriendlyInputForm(),
           ],
           const SizedBox(height: 12),
           // Next stage button
@@ -2294,60 +2305,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildImplantSkipCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEFF6FF),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF93C5FD)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: const BoxDecoration(
-              color: Color(0xFFDBEAFE),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.inventory_2_rounded,
-              color: Color(0xFF2563EB),
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Seller Implant',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF1E40AF),
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Data muatan (AWB, koli, HV) sudah diinput oleh Kapten. Anda tinggal ambil barang yang sudah dipaketkan, lalu tekan tombol di bawah untuk melanjutkan perjalanan.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF1D4ED8),
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

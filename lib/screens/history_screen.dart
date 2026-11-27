@@ -461,7 +461,6 @@ class _HistoryCard extends StatelessWidget {
     final totalDurasi = (item['total_durasi'] as num?)?.toInt() ?? 0;
     final ritaseKe = item['ritase_ke'] ?? 1;
     final jenisRitase = item['jenis_ritase']?.toString() ?? 'Reguler';
-    final totalKoli = (item['total_koli'] as num?)?.toInt() ?? 0;
     final totalEcer = (item['total_ecer'] as num?)?.toInt() ?? 0;
     final totalHV = (item['total_high_value'] as num?)?.toInt() ?? 0;
     final totalStops = (item['total_stops'] as num?)?.toInt() ?? 0;
@@ -563,7 +562,6 @@ class _HistoryCard extends StatelessWidget {
                 // ── CARGO SPECS ─────────────────────────────────
                 Row(
                   children: [
-                    _cargoChip(Icons.inventory_2_rounded, '$totalKoli Koli', const Color(0xFF3B82F6)),
                     if (totalEcer > 0) ...[
                       const SizedBox(width: 8),
                       _cargoChip(Icons.shopping_basket_rounded, '$totalEcer Ecer', _orange),
@@ -919,8 +917,6 @@ class _DetailSheetState extends State<_DetailSheet> {
               children: [
                 _summaryItem(Icons.local_shipping_rounded, 'Jenis',
                     widget.headerItem['jenis_ritase']?.toString() ?? '-', _navy),
-                _summaryItem(Icons.inventory_2_rounded, 'Total Koli',
-                    '${(widget.headerItem['total_koli'] as num?)?.toInt() ?? 0}', const Color(0xFF3B82F6)),
                 _summaryItem(Icons.location_on_rounded, 'Total Stop',
                     '${(widget.headerItem['total_stops'] as num?)?.toInt() ?? 0}', _green),
                 if (((widget.headerItem['total_high_value'] as num?)?.toInt() ?? 0) > 0)
