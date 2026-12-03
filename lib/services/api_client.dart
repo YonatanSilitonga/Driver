@@ -702,6 +702,7 @@ class ApiClient {
     int? idRitase,
     String? jenisRitase,
     int? ritaseKe,
+    String? tanggal,
   }) async {
     try {
       final params = <String>[];
@@ -710,6 +711,7 @@ class ApiClient {
         params.add('jenis_ritase=$jenisRitase');
       }
       if (ritaseKe != null && ritaseKe > 0) params.add('ritase_ke=$ritaseKe');
+      if (tanggal != null && tanggal.isNotEmpty) params.add('tanggal=$tanggal');
       final query = params.isNotEmpty ? '?${params.join('&')}' : '';
       final res = await dio.get('/kapten/today-cargo$query');
       if (res.statusCode == 200 && res.data != null) {
@@ -750,6 +752,7 @@ class ApiClient {
     required int idStop,
     required String jenisRitase,
     required int ritaseKe,
+    String? tanggal,
     required int jumlahAwb,
     required int koliJkt,
     required int koliSeg,
@@ -797,6 +800,7 @@ class ApiClient {
           'id_stop': idStop,
           'jenis_ritase': jenisRitase,
           'ritase_ke': ritaseKe,
+          'tanggal': tanggal ?? '',
           'nama_lokasi': namaLokasi ?? '',
           'latitude': latitude ?? 0,
           'longitude': longitude ?? 0,
@@ -1164,6 +1168,7 @@ class ApiClient {
     required List<Map<String, dynamic>> items,
     int? ritaseKeAsal,
     String? tanggalAsal,
+    String? requestId,
     String? fotoPenjemputanUrl,
     String? catatan,
   }) async {
@@ -1175,6 +1180,7 @@ class ApiClient {
           'ritase_ke': ritaseKe,
           'ritase_ke_asal': ritaseKeAsal ?? ritaseKe,
           'tanggal_asal': tanggalAsal ?? '',
+          'request_id': requestId ?? '',
           'id_ritase': idRitase,
           'foto_penjemputan_url': fotoPenjemputanUrl ?? '',
           'catatan': catatan ?? '',
@@ -1232,9 +1238,14 @@ class ApiClient {
 
   /// Riwayat serah terima hari ini + sisa per grup.
   /// Return {'riwayat': [...], 'sisa_grup': [...]}.
-  static Future<Map<String, dynamic>?> fetchKonfirmasiPenjemputan() async {
+  static Future<Map<String, dynamic>?> fetchKonfirmasiPenjemputan({
+    String? tanggal,
+  }) async {
     try {
-      final res = await dio.get('/kapten/konfirmasi-penjemputan');
+      final query = tanggal != null && tanggal.isNotEmpty
+          ? '?tanggal=$tanggal'
+          : '';
+      final res = await dio.get('/kapten/konfirmasi-penjemputan$query');
       if (res.statusCode == 200 && res.data != null) {
         final body = res.data;
         if (body is Map && body['data'] is Map) {

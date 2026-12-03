@@ -264,7 +264,12 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
         );
       }
       for (final s in _sisaGrupOf(id)) {
-        add(imp, _str(s['jenis_ritase']), _toInt(s['ritase_ke']), '');
+        add(
+          imp,
+          _str(s['jenis_ritase']),
+          _toInt(s['ritase_ke']),
+          _str(s['tanggal'] ?? s['tanggal_input']),
+        );
       }
     }
     out.sort((a, b) {
@@ -414,7 +419,7 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
     setState(() => _loadingCandidates[key] = true);
     try {
       final jenis = g['jenis'] as String;
-      final ritKe = g['ritKe'] as int;
+      final ritKe = _toInt(g['ritKe']);
       final tanggal = _str(g['tanggalAsal']);
       final tanggalFilter = tanggal.isEmpty ? _todayWibDate() : tanggal;
       final pointIds = <int>{};
@@ -473,7 +478,11 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
         _candidates[key] = list;
         final cur = _selectedRitase[key];
         if (cur == null || !list.any((r) => _toInt(r['id_ritase']) == cur)) {
-          _selectedRitase.remove(key);
+          if (list.isNotEmpty) {
+            _selectedRitase[key] = _toInt(list.first['id_ritase']);
+          } else {
+            _selectedRitase.remove(key);
+          }
         }
         _loadingCandidates[key] = false;
       });
@@ -606,30 +615,36 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
     final items = <Map<String, dynamic>>[];
     for (final id in _checkedIds(key)) {
       final ck = _ctrlKey(id, key);
-      var total = 0;
       final m = <String, dynamic>{'id_implant': id};
       for (final section in _takenSections) {
         for (final f in (section['fields'] as List)) {
           final mkey = (f as Map)['key'] as String;
           final v = _takenInt(ck, mkey);
-          total += v;
           final payloadKey = mkey == 'jumlah_awb' ? 'awb' : mkey;
           m['diambil_$payloadKey'] = v;
         }
       }
-      if (total > 0) items.add(m);
+      // Sertakan juga implant bernilai 0 agar input lama tetap tertaut/tertutup.
+      items.add(m);
     }
 
     if (items.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Minimal isi salah satu jumlah yang diambil driver'),
+            content: Text('Pilih minimal satu implant untuk dikonfirmasi'),
           ),
         );
       }
       return;
     }
+
+    final kandidatTerpilih = _candidates[key] ?? const [];
+    final ritKeAktual = kandidatTerpilih
+            .where((r) => _toInt(r['id_ritase']) == idRitase)
+            .map((r) => _toInt(r['ritase_ke']))
+            .firstWhere((v) => v > 0, orElse: () => ritKe);
+    final requestId = '${DateTime.now().microsecondsSinceEpoch}_${key.hashCode}';
 
     setState(() => _confirming.add(key));
     try {
@@ -651,11 +666,22 @@ class _KaptenConfirmScreenState extends State<KaptenConfirmScreen> {
         }
       }
 
+      if (!mounted || !_selectedRitase.containsKey(key)) return;
+      final idSekarang = _selectedRitase[key];
+      if (idSekarang != idRitase) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ritase berubah. Pilih ulang sebelum konfirmasi.')),
+        );
+        if (mounted) setState(() => _confirming.remove(key));
+        return;
+      }
+
       final result = await ApiClient.confirmPickupBatch(
         jenisRitase: jenis.isEmpty ? 'outgoing' : jenis,
-        ritaseKe: ritKe,
+        ritaseKe: ritKeAktual,
         ritaseKeAsal: ritKe,
         tanggalAsal: tanggalAsal.isEmpty ? null : tanggalAsal,
+        requestId: requestId,
         idRitase: idRitase,
         items: items,
         fotoPenjemputanUrl: fotoUrl,

@@ -16,7 +16,8 @@ class KaptenHomeScreen extends StatefulWidget {
   State<KaptenHomeScreen> createState() => _KaptenHomeScreenState();
 }
 
-class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
+class _KaptenHomeScreenState extends State<KaptenHomeScreen>
+    with WidgetsBindingObserver {
   String _driverName = 'Kapten';
   String _implantName = '';
   String _titikName = '';
@@ -71,10 +72,16 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
   String? _editingCreatedAt;
   final _formKey = GlobalKey();
 
-  // Ritase selection
+  // Ritase selection — jam hanya menentukan tab yang tersedia; kapten yang
+  // menentukan tab mana dipilih. Pilihan tidak diubah otomatis setelah itu.
   int _ritaseKe = 1;
-  List<int> _activeRitases = [];
+  int _selectedRitaseId = 0;
+  Set<int> _ritaseTersedia = {};
+  Map<int, Map<String, dynamic>> _ritaseByKe = {};
   String? _noRitaseMessage;
+  int _ritFetchSeq = 0;
+  bool _isConfirming = false;
+  Timer? _ritAvailabilityTimer;
 
   /// Jumlah grup input yang menunggu konfirmasi driver (badge AppBar)
   int _pendingCount = 0;
@@ -140,38 +147,96 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _detectActiveRitases();
+    WidgetsBinding.instance.addObserver(this);
+    _hitungRitaseTersedia();
+    _muatDaftarRitase();
     _loadInitialData();
+    _ritAvailabilityTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) _hitungRitaseTersedia();
+    });
   }
 
-  /// Hitung ritase yang sedang aktif berdasarkan waktu sekarang.
-  /// Rit 1: 00:00-19:59, Rit 2: 16:00-23:59, Rit 3: 20:00-03:00
-  void _detectActiveRitases() {
-    final now = DateTime.now();
-    final nowMin = now.hour * 60 + now.minute;
-    final active = <int>[];
+  /// Jam WIB hanya menentukan Rit mana yang boleh dipilih.
+  /// Rit 1: 00.00–19.59, Rit 2: 16.00–23.59, Rit 3: 20.00–03.00.
+  void _hitungRitaseTersedia() {
+    final now = nowWIB();
+    final menit = now.hour * 60 + now.minute;
+    final tersedia = <int>{};
+    if (menit >= 5 && menit <= 1199) tersedia.add(1);
+    if (menit >= 960) tersedia.add(2);
+    if (menit >= 1200 || menit <= 180) tersedia.add(3);
+    if (!mounted) return;
+    setState(() => _ritaseTersedia = tersedia);
+  }
 
-    // Rit 1: 00:00 - 19:59 (0 - 1199 menit)
-    if (nowMin >= 0 && nowMin <= 1199) active.add(1);
-    // Rit 2: 16:00 - 23:59 (960 - 1439 menit)
-    if (nowMin >= 960 && nowMin <= 1439) active.add(2);
-    // Rit 3: 20:00 - 03:00 (1200-1439 + 0-180, cross-midnight)
-    if (nowMin >= 1200 || nowMin <= 180) active.add(3);
-
-    setState(() {
-      _activeRitases = active;
-      if (active.isEmpty) {
-        _noRitaseMessage = 'Tidak ada jadwal ritase aktif';
-        _ritaseKe = 0;
-      } else {
-        _noRitaseMessage = null;
-        _ritaseKe = active.first;
+  /// Muat ritase yang benar-benar tersedia untuk lokasi kapten dari backend.
+  /// Daftar ini hanya dipakai sebagai penanda & sumber id_ritase; pilihan
+  /// tab kapten tetap berlaku apa pun jamnya.
+  Future<void> _muatDaftarRitase() async {
+    final idSebelumnya = _selectedRitaseId;
+    try {
+      final rows = await ApiClient.fetchKaptenRitase();
+      if (!mounted) return;
+      final byKe = <int, Map<String, dynamic>>{};
+      for (final r in rows) {
+        final ke = _toInt(r['ritase_ke']);
+        if (ke < 1 || ke > 3) continue;
+        final id = _toInt(r['id_ritase']);
+        if (id <= 0) continue;
+        final ada = byKe[ke];
+        final statusBaru = (r['status'] ?? '').toString();
+        final statusLama = (ada?['status'] ?? '').toString();
+        final prioritasBaru = statusBaru == 'berjalan' ? 2 : 1;
+        final prioritasLama = statusLama == 'berjalan' ? 2 : 1;
+        if (ada == null ||
+            prioritasBaru > prioritasLama ||
+            (prioritasBaru == prioritasLama && id > _toInt(ada['id_ritase']))) {
+          byKe[ke] = r;
+        }
       }
-    });
+      setState(() {
+        _ritaseByKe = byKe;
+        _noRitaseMessage = null;
+
+        // Pilihan kapten tidak diganti oleh daftar backend. id_ritase hanya
+        // dipakai saat konfirmasi, bukan syarat input.
+        _selectedRitaseId = _toInt(byKe[_ritaseKe]?['id_ritase']);
+        if (!_ritaseTersedia.contains(_ritaseKe)) {
+          // Default awal murni berdasarkan jam yang tersedia.
+          for (final ke in [1, 2, 3]) {
+            if (_ritaseTersedia.contains(ke)) {
+              _ritaseKe = ke;
+              _selectedRitaseId = _toInt(byKe[ke]?['id_ritase']);
+              break;
+            }
+          }
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _ritaseByKe = {};
+        _selectedRitaseId = 0;
+      });
+    }
+    if (mounted && _selectedRitaseId != idSebelumnya) {
+      _fetchRitData();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    // Segarkan data tanpa mengganti pilihan Rit kapten.
+    _hitungRitaseTersedia();
+    _muatDaftarRitase();
+    _refreshPendingCount();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _ritAvailabilityTimer?.cancel();
     for (final c in _allControllers) {
       c.dispose();
     }
@@ -280,10 +345,19 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
   Future<void> _fetchRitData() async {
     Map<String, dynamic>? todayData;
     List<Map<String, dynamic>> sisaGrup = [];
+    final seq = ++_ritFetchSeq;
+    final ritKe = _ritaseKe;
+    final idRitase = _selectedRitaseId;
+    final tanggal = todayISO_WIB();
     try {
       final results = await Future.wait([
-        ApiClient.fetchTodayCargo(jenisRitase: 'outgoing', ritaseKe: _ritaseKe),
-        ApiClient.fetchKonfirmasiPenjemputan(),
+        ApiClient.fetchTodayCargo(
+          idRitase: idRitase > 0 ? idRitase : null,
+          jenisRitase: 'outgoing',
+          ritaseKe: ritKe,
+          tanggal: tanggal,
+        ),
+        ApiClient.fetchKonfirmasiPenjemputan(tanggal: tanggal),
       ]);
       todayData = results[0];
       final kd = results[1];
@@ -294,7 +368,12 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
       if (!mounted) return;
       return;
     }
-    if (!mounted) return;
+    if (!mounted ||
+        seq != _ritFetchSeq ||
+        ritKe != _ritaseKe ||
+        idRitase != _selectedRitaseId) {
+      return;
+    }
     setState(() {
       if (todayData != null) {
         _prevAwb = (todayData['jumlah_awb'] as num?)?.toInt() ?? 0;
@@ -535,19 +614,28 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
   int _ctrl(TextEditingController c) => int.tryParse(c.text) ?? 0;
 
   Future<void> _submit() async {
-    if (_isSubmitting) return;
+    if (_isSubmitting || _isConfirming) return;
 
     // Tutup keyboard + snackbar lama di awal (bukan setelah await).
     FocusScope.of(context).unfocus();
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
-    if (_ritaseKe == 0) {
+    if (_ritaseKe == 0 || !_ritaseTersedia.contains(_ritaseKe)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Tidak ada jadwal ritase aktif'),
+          content: Text('Ritase belum tersedia untuk Rit ini'),
           backgroundColor: Color(0xFFF59E0B),
         ),
       );
+      return;
+    }
+
+    final selectedRitKe = _ritaseKe;
+    final tanggal = todayISO_WIB();
+
+    setState(() => _isConfirming = true);
+    if (!mounted) {
+      _isConfirming = false;
       return;
     }
 
@@ -587,6 +675,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
         ecerHvBtn;
 
     if (totalInput == 0) {
+      _isConfirming = false;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Minimal isi salah satu jumlah muatan'),
@@ -608,9 +697,9 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
         content: Text(
           editingId != null
               ? 'Anda akan menyimpan perubahan input pukul '
-                    '${_formatEditingTime()} WIB untuk Ritase $_ritaseKe.\n\n'
+                    '${_formatEditingTime()} WIB untuk Ritase $selectedRitKe.\n\n'
                     'Lanjutkan?'
-              : 'Anda akan mengirim data muatan untuk Ritase $_ritaseKe.\n\n'
+              : 'Anda akan mengirim data muatan untuk Ritase $selectedRitKe.\n\n'
                     'Apakah ritase sudah sesuai?',
         ),
         actions: [
@@ -628,10 +717,14 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true) {
+      _isConfirming = false;
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
+      _isConfirming = false;
       _successMsg = null;
       _error = null;
     });
@@ -644,6 +737,9 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
           filePath: _fotoPath!,
           namaLokasi: _implantName,
         );
+        if (fotoUrl == null) {
+          throw Exception('Gagal mengunggah foto bukti muatan');
+        }
       }
 
       Map<String, dynamic>? result;
@@ -676,7 +772,8 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
           idRitase: 0,
           idStop: 0,
           jenisRitase: 'outgoing',
-          ritaseKe: _ritaseKe,
+          ritaseKe: selectedRitKe,
+          tanggal: tanggal,
           jumlahAwb: awb,
           koliJkt: koliJkt,
           koliSeg: koliSeg,
@@ -1618,10 +1715,10 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                               ),
                             )
                           else
-                            // Ritase tabs: selalu tampil 1-2-3, inactive = gray + lock
+                            // Ritase tabs: hanya tab yang tersedia menurut jam yang bisa diklik.
                             Row(
                               children: [1, 2, 3].map((ke) {
-                                final isActive = _activeRitases.contains(ke);
+                                final tersedia = _ritaseTersedia.contains(ke);
                                 final isSelected = _ritaseKe == ke;
                                 return Expanded(
                                   child: Padding(
@@ -1629,7 +1726,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                                       right: ke != 3 ? 8 : 0,
                                     ),
                                     child: GestureDetector(
-                                      onTap: isActive
+                                      onTap: tersedia
                                           ? () async {
                                               if (ke == _ritaseKe) return;
                                               if (_hasUnsavedData()) {
@@ -1684,6 +1781,9 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                                               setState(() {
                                                 _resetForm(clearMessages: true);
                                                 _ritaseKe = ke;
+                                                _selectedRitaseId = _toInt(
+                                                  _ritaseByKe[ke]?['id_ritase'],
+                                                );
                                                 _zeroPrev();
                                               });
                                               _fetchRitData();
@@ -1694,7 +1794,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                                           vertical: 10,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: !isActive
+                                          color: !tersedia
                                               ? Colors.grey.shade200
                                               : isSelected
                                               ? const Color(0xFFFEA103)
@@ -1703,7 +1803,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                                             8,
                                           ),
                                           border: Border.all(
-                                            color: !isActive
+                                            color: !tersedia
                                                 ? Colors.grey.shade300
                                                 : isSelected
                                                 ? const Color(0xFFFEA103)
@@ -1716,20 +1816,12 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                                                 MainAxisAlignment.center,
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              if (!isActive) ...[
-                                                Icon(
-                                                  Icons.lock_outline,
-                                                  size: 13,
-                                                  color: Colors.grey.shade500,
-                                                ),
-                                                const SizedBox(width: 4),
-                                              ],
                                               Text(
                                                 'Rit $ke',
                                                 style: TextStyle(
                                                   fontSize: 13,
                                                   fontWeight: FontWeight.bold,
-                                                  color: !isActive
+                                                  color: !tersedia
                                                       ? Colors.grey.shade500
                                                       : isSelected
                                                       ? Colors.white
@@ -2039,8 +2131,9 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                       child: ElevatedButton(
                         onPressed:
                             (_isSubmitting ||
+                                _isConfirming ||
                                 _ritaseKe == 0 ||
-                                !_activeRitases.contains(_ritaseKe))
+                                !_ritaseTersedia.contains(_ritaseKe))
                             ? null
                             : _submit,
                         style: ElevatedButton.styleFrom(
@@ -2693,6 +2786,7 @@ class _KaptenHomeScreenState extends State<KaptenHomeScreen> {
                 child: TextField(
                   controller: controller,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 20,
