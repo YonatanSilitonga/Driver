@@ -15,6 +15,11 @@ class AuthService {
           'username': email,
           'password': password,
         },
+        options: Options(
+          headers: {
+            'X-Client-Platform': 'mobile',
+          },
+        ),
       );
 
       final body = response.data;
