@@ -141,11 +141,13 @@ class _LoginScreenState extends State<LoginScreen> {
             );
             var idKendaraan = _toInt(
               user['id_kendaraan'],
-              fallback: cfg['id_kendaraan'] ?? 0,
+              fallback: userRole == 'driver_pickup' ? 0 : (cfg['id_kendaraan'] ?? 0),
             );
+            final platNomor = userRole == 'driver_pickup'
+                ? (user['plat_nomor'] ?? '').toString().trim()
+                : (user['plat_nomor'] ?? cfg['plat_nomor'] ?? '').toString().trim();
             if (userRole == 'driver_pickup') {
               if (idDriver <= 0) idDriver = (idUser > 0 ? idUser : 39);
-              if (idKendaraan <= 0) idKendaraan = 18;
             }
             final driverName =
                 (user['nama'] ?? user['name'] ?? user['username'] ?? 'Driver')
@@ -160,6 +162,7 @@ class _LoginScreenState extends State<LoginScreen> {
               role: userRole,
               idUser: idUser,
               username: username,
+              platNomor: platNomor,
             );
 
             // Simpan role user

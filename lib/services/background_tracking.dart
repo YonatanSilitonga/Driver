@@ -77,7 +77,6 @@ Future<void> _sendTrackingPayload({
     final idUser = cfg['id_user'] as int? ?? 0;
     if (role == 'driver_pickup') {
       if (idDriver <= 0) idDriver = (idUser > 0 ? idUser : 39);
-      if (idKendaraan <= 0) idKendaraan = 18;
     }
     if (idDriver <= 0 || idKendaraan <= 0) return; // identitas belum lengkap
 
@@ -161,7 +160,6 @@ Future<void> sendOfflineSignal() async {
     final idUser = cfg['id_user'] as int? ?? 0;
     if (role == 'driver_pickup') {
       if (idDriver <= 0) idDriver = (idUser > 0 ? idUser : 39);
-      if (idKendaraan <= 0) idKendaraan = 18;
     }
     if (idDriver <= 0 || idKendaraan <= 0) return;
 
@@ -404,7 +402,6 @@ Future<void> ensureTrackingRunning() async {
     final idUser = cfg['id_user'] as int? ?? 0;
     if (role == 'driver_pickup') {
       if (idDriver <= 0) idDriver = (idUser > 0 ? idUser : 39);
-      if (idKendaraan <= 0) idKendaraan = 18;
     }
     if (idDriver <= 0 || idKendaraan <= 0) return; // identitas belum lengkap
 

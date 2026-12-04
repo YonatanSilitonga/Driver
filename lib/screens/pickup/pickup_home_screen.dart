@@ -26,8 +26,8 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
 
   int _idUser = 0;
   int _idDriver = 39;
-  int _idKendaraan = 18;
-  String _platNomor = 'B 9278 PDD';
+  int _idKendaraan = 0;
+  String _platNomor = '';
   String _driverName = '';
   String _username = '';
   String _currentStatus = 'standby'; // 'standby' | 'menuju_seller' | 'menuju_gudang' | 'selesai'
@@ -113,10 +113,11 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
       _idDriver = cfg['id_driver'] as int? ?? 0;
       if (_idDriver <= 0) _idDriver = (_idUser > 0 ? _idUser : 39);
       _idKendaraan = cfg['id_kendaraan'] as int? ?? 0;
-      if (_idKendaraan <= 0) _idKendaraan = 18;
-      _platNomor = (cfg['plat_nomor'] as String? ?? '').isNotEmpty
-          ? cfg['plat_nomor'] as String
-          : 'B 9278 PDD';
+      _platNomor = (cfg['plat_nomor'] as String? ?? '').trim();
+      if (_platNomor.isEmpty || _platNomor == 'B 9278 PDD' || (_idKendaraan == 18 && _platNomor != 'B8888WIS')) {
+        _idKendaraan = 0;
+        _platNomor = '';
+      }
       _driverName = cfg['driver_name'] as String? ?? '';
       _username = cfg['username'] as String? ?? '';
 
@@ -155,7 +156,6 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
       }
 
       if (_idDriver <= 0) _idDriver = 39;
-      if (_idKendaraan <= 0) _idKendaraan = 18;
 
       await ApiClient.saveDriverConfig(
         idDriver: _idDriver,
@@ -209,7 +209,8 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
   /// Kirim posisi live GPS driver pickup langsung ke endpoint /driver/tracking
   Future<void> _sendLiveLocation({bool force = false}) async {
     final effectiveDriverId = _idDriver > 0 ? _idDriver : (_idUser > 0 ? _idUser : 39);
-    final effectiveKendaraanId = _idKendaraan > 0 ? _idKendaraan : 18;
+    if (_idKendaraan <= 0) return;
+    final effectiveKendaraanId = _idKendaraan;
     try {
       LocationPermission perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied) {
@@ -290,12 +291,11 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
     _isFormScreenOpen = true;
     _hasAutoOpenedForm = true;
 
-    if (_idKendaraan <= 0) {
-      final selected = await _showSelectVehicleDialog();
-      if (!selected || !mounted) {
-        _isFormScreenOpen = false;
-        return;
-      }
+    // Selalu munculkan pilih kendaraan saat membuka input muatan agar driver ingat konfirmasi/ganti kendaraan
+    final selected = await _showSelectVehicleDialog();
+    if (!selected || !mounted) {
+      _isFormScreenOpen = false;
+      return;
     }
     if (!mounted) {
       _isFormScreenOpen = false;
@@ -360,6 +360,49 @@ class _PickupHomeScreenState extends State<PickupHomeScreen>
           _currentStatus = latestStatus;
         });
         await ApiClient.savePickupStatus(_currentStatus);
+      }
+
+      // Jika _platNomor sudah dipilih tetapi _idKendaraan belum sinkron, cocokkan dengan /vehicles
+      if (_platNomor.isNotEmpty && (_idKendaraan <= 0 || (_idKendaraan == 18 && _platNomor != 'B8888WIS'))) {
+        await _syncVehicleByPlat(_platNomor);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _syncVehicleByPlat(String plat) async {
+    try {
+      final normTarget = plat.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+      if (normTarget.isEmpty) return;
+      final res = await ApiClient.dio.get('/vehicles');
+      final body = res.data;
+      final List<dynamic> rawList = (body is Map && body['data'] is List)
+          ? (body['data'] as List)
+          : (body is List ? body : const []);
+      for (final item in rawList) {
+        if (item is! Map) continue;
+        final id = (item['id'] ?? item['id_kendaraan'] ?? 0) as int;
+        final p = (item['plat'] ?? item['plat_nomor'] ?? '').toString().trim();
+        final normP = p.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        if (id > 0 && normP == normTarget) {
+          if (mounted) {
+            setState(() {
+              _idKendaraan = id;
+              _platNomor = p;
+            });
+          }
+          final effectiveDriverId = _idDriver > 0 ? _idDriver : (_idUser > 0 ? _idUser : 39);
+          await ApiClient.saveDriverConfig(
+            idDriver: effectiveDriverId,
+            idKendaraan: id,
+            idRitase: 0,
+            driverName: _driverName,
+            role: 'driver_pickup',
+            idUser: _idUser,
+            username: _username,
+            platNomor: p,
+          );
+          break;
+        }
       }
     } catch (_) {}
   }
